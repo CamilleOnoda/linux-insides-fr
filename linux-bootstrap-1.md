@@ -1,101 +1,102 @@
-# Kernel booting process - Part 1
+# Processus de démarrage du noyau&nbsp;–&nbsp;1ʳᵉ&nbsp;partie
 
-If you've read my earlier [posts](https://github.com/0xAX/asm) about [assembly language](https://en.wikipedia.org/wiki/Assembly_language) for Linux x86_64, you might see that I started to get interested in low-level programming. I've written a set of articles on assembly programming for [x86_64](https://en.wikipedia.org/wiki/X86-64) Linux and, in parallel, began exploring the Linux kernel source code. I've always been fascinated by what happens under the hood - how programs execute on a CPU, how they're laid out in memory, how the kernel schedules processes and manages resources, how the network stack operates at a low level, and many other details. This series is a way of sharing my journey.
+Si vous avez lu mes précédents [articles](https://github.com/0xAX/asm) sur le [langage assembleur](https://en.wikipedia.org/wiki/Assembly_language) sous Linux&nbsp;x86_64, vous avez peut-être remarqué que je commençais à m’intéresser à la programmation de bas niveau. J’ai écrit une série d’articles sur la programmation en assembleur sous Linux&nbsp;[x86_64](https://en.wikipedia.org/wiki/X86-64) et, en parallèle, j’ai commencé à explorer le code source du noyau&nbsp;Linux. Le fonctionnement interne des systèmes m’a toujours fasciné&nbsp;: comment les programmes s’exécutent sur un processeur, comment ils sont organisés en mémoire, comment le noyau ordonnance les processus et gère les ressources, comment la pile réseau fonctionne à bas niveau, et bien d’autres détails. Cette série me permet de partager ce parcours.
 
-> [!NOTE]
-> This is not official Linux kernel documentation, it is a learning project. I'm not a professional Linux kernel developer, and I don't write kernel code as part of my daily job. Learning how the Linux kernel works is just my hobby. If you find anything unclear, spot an error, or have questions or suggestions, feel free to reach out - you always can ping me on X [0xAX](https://twitter.com/0xAX), send me an [email](mailto:anotherworldofworld@gmail.com) or open a new [issue](https://github.com/0xAX/linux-insides/issues/new). Your feedback is always welcome and appreciated.
+> [!NOTE] 
+> Il ne s’agit pas de la documentation officielle du noyau&nbsp;Linux, mais d’un projet d’apprentissage. Je ne suis pas développeur professionnel du noyau&nbsp;Linux et je n’écris pas de code pour le noyau dans le cadre de mon travail. Apprendre comment fonctionne le noyau&nbsp;Linux est simplement un loisir pour moi. Si vous trouvez un passage peu clair, repérez une erreur ou avez des questions ou des suggestions, n’hésitez pas à me contacter&nbsp;: vous pouvez me mentionner sur&nbsp;X, sous le nom&nbsp;[0xAX](https://twitter.com/0xAX), m’envoyer un [courriel](mailto:anotherworldofworld@gmail.com) ou ouvrir une nouvelle [issue](https://github.com/0xAX/linux-insides/issues/new). Vos commentaires sont toujours les bienvenus.
 
-The main goal of this series is to provide a guide to the Linux kernel for readers who want to begin learning how it works. We will explore not only what the kernel does, but will try to understand how and why it does it. Despite being considered to be understandable for anyone who is interested in Linux kernel, it is highly recommended to have some prior knowledge before starting to read these notes. If you want to experiment with the kernel code, first of all it is best to have a [Linux distribution](https://en.wikipedia.org/wiki/Linux_distribution) installed. Besides that, on these pages we will see much of [C](https://en.wikipedia.org/wiki/C_(programming_language)) and [assembly](https://en.wikipedia.org/wiki/Assembly_language) code, so the good understanding of these programming languages is highly required.
+Cette série a pour principal objectif de guider les lecteurs qui souhaitent découvrir le fonctionnement du noyau&nbsp;Linux. Nous chercherons à comprendre le rôle du noyau, son fonctionnement et les raisons pour lesquelles il fonctionne ainsi. Même si ces articles se veulent accessibles à toute personne intéressée par le noyau&nbsp;Linux, il est vivement recommandé de disposer de quelques connaissances préalables. Si vous souhaitez expérimenter avec le code du noyau, mieux vaut tout d’abord avoir installé une [distribution&nbsp;Linux](https://en.wikipedia.org/wiki/Linux_distribution). Ces articles comportent également de nombreux extraits de code en [C](https://en.wikipedia.org/wiki/C_(programming_language)) et en [assembleur](https://en.wikipedia.org/wiki/Assembly_language)&nbsp;: une bonne connaissance de ces deux langages est donc indispensable.
 
-> [!IMPORTANT]
-> I started writing this series when the latest version of the kernel was `3.18`. A lot has changed since then, and I am in the process of updating the content to reflect modern kernels where possible - now focusing on v7.3+. I'll continue revising the posts as the kernel evolves.
+> [!IMPORTANT] 
+> Lorsque j’ai commencé à écrire cette série, la version la plus récente du noyau était la&nbsp;`3.18`. Beaucoup de choses ont changé depuis. Je mets progressivement les articles à jour pour tenir compte, dans la mesure du possible, des versions récentes du noyau, en me concentrant actuellement sur les versions&nbsp;7.3 et ultérieures. Ces mises à jour se poursuivront au fil de l’évolution du noyau.
 
-That's enough introduction - let's dive into the Linux kernel!
+Voilà pour l’introduction&nbsp;–&nbsp;passons maintenant au noyau&nbsp;Linux&nbsp;!
 
-## The magic power button - what happens next?
+## Le bouton magique de mise sous tension - et après ?
 
-Although this is a series of posts about Linux kernel, we will not jump straight into kernel code. First, let's step back and look at what happens before the kernel even comes into play. Everything starts when you turn on a computer. And we will start from this point as well.
+Bien que cette série soit consacrée au noyau&nbsp;Linux, nous n’allons pas aborder son code tout de suite. Prenons d’abord un peu de recul pour comprendre ce qui se passe avant même son entrée en scène. Tout commence lors de la mise sous tension de l’ordinateur. 
 
-When you press the "magic" power button on your laptop or desktop computer, the [motherboard](https://en.wikipedia.org/wiki/Motherboard) sends a signal to the [power supply](https://en.wikipedia.org/wiki/Power_supply). In response, the power supply delivers the proper amount of electricity to other components of the computer. Once the motherboard receives the [power good signal](https://en.wikipedia.org/wiki/Power_good_signal), it triggers the CPU to start. The CPU then performs a reset: it clears any leftover data in its registers and loads predefined values into each of them, preparing for the very first instructions of the boot process.
+Lorsque vous appuyez sur le bouton d’alimentation «&nbsp;magique&nbsp;» de votre ordinateur portable ou de bureau, la [carte mère](https://en.wikipedia.org/wiki/Motherboard) envoie un signal au [bloc d’alimentation](https://en.wikipedia.org/wiki/Power_supply). Celui-ci fournit alors aux autres composants l’alimentation électrique nécessaire à leur fonctionnement. Dès que la carte mère reçoit le [signal *Power&nbsp;Good*](https://en.wikipedia.org/wiki/Power_good_signal), elle déclenche le démarrage du processeur. Le processeur est alors remis dans son état initial&nbsp;: ses registres sont réinitialisés avec des valeurs prédéfinies, en préparation de l’exécution des premières instructions de démarrage.
 
-Each **x86_64** processor begins execution in a special mode called [real mode](https://en.wikipedia.org/wiki/Real_mode). This mode exists for historical reasons - to be compatible with the earliest processors. Real mode is supported on all x86-compatible processors - from the original [8086](https://en.wikipedia.org/wiki/Intel_8086) to today's modern 64-bit CPUs.
+Tout processeur&nbsp;**x86_64** commence à exécuter des instructions dans un mode particulier appelé [mode réel](https://en.wikipedia.org/wiki/Real_mode). Ce mode est conservé pour des raisons historiques, afin d’assurer la compatibilité avec les premiers processeurs. Tous les processeurs compatibles&nbsp;x86 prennent en charge le mode réel, du [8086](https://en.wikipedia.org/wiki/Intel_8086) d’origine aux processeurs&nbsp;64&nbsp;bits actuels.
 
-The **8086** was a 16-bit microprocessor. Basically it means that its general-purpose registers and instruction pointer were `16` bits wide. However, the chip was designed with a `20-bit` physical memory address bus - the set of electrical lines used to select memory locations. With `20` address lines, the CPU can form addresses from `0x00000` to `0xFFFFF`, giving access to exactly `1 MB` of physical memory or `2^20` bytes.
+Le&nbsp;**8086** était un microprocesseur de&nbsp;16&nbsp;bits&nbsp;: ses registres à usage général et son pointeur d’instruction pouvaient donc contenir des valeurs sur `16`&nbsp;bits. Il disposait toutefois d’un bus d’adresses physiques de `20 bits`, constitué de lignes électriques permettant de sélectionner les emplacements en mémoire. Grâce à ces `20`&nbsp;lignes d’adresse, le processeur pouvait adresser la mémoire de&nbsp;`0x00000` à&nbsp;`0xFFFFF`, soit exactement&nbsp;`1 Mio` de mémoire physique, ou `2^20`&nbsp;octets.
 
-Because the registers on **8086** processors were only `16` bits wide, the largest value they could hold was `0xFFFF`, or `65_535`. This means that, using just a single 16-bit value, the CPU could only directly address 64 KB of memory at a time. This leads us to the question - how can a processor with 16-bit registers access 20-bit addresses? The answer is [memory segmentation](https://en.wikipedia.org/wiki/Memory_segmentation).
+Les registres du&nbsp;**8086** ayant une largeur de `16`&nbsp;bits, la plus grande valeur qu’ils pouvaient contenir était&nbsp;`0xFFFF`, soit&nbsp;65&nbsp;535 en décimal. Une seule valeur sur 16&nbsp;bits permettait donc d’adresser un espace mémoire de 64&nbsp;Kio à la fois. Comment un processeur doté de registres de&nbsp;16&nbsp;bits pouvait-il alors accéder à des adresses sur 20&nbsp;bits&nbsp;? La réponse réside dans la [segmentation mémoire](https://en.wikipedia.org/wiki/Memory_segmentation).
 
-To make use of the entire 1 MB space provided by the 20-bit address bus, the **8086** used segments. Each segment is up to `65_536` bytes long and can start at any 16-byte boundary, so segments may overlap. Instead of using just one value to identify a memory location, a CPU uses the two:
+Pour exploiter l’intégralité de l’espace mémoire de 1&nbsp;Mio adressable grâce à son bus d’adresses de 20&nbsp;bits, le&nbsp;**8086** utilisait un mécanisme appelé&nbsp;[segmentation mémoire](https://en.wikipedia.org/wiki/Memory_segmentation). Chaque segment peut avoir une taille maximale de `65_536`&nbsp;octets et commencer à n’importe quelle adresse alignée sur 16&nbsp;octets. Les segments peuvent donc se chevaucher. Pour désigner un emplacement en mémoire, le processeur utilise deux valeurs&nbsp;:
 
-1. Segment selector - identifies the starting point (base address) of a 64 KB segment. Represented by the value of the `cs` (code-segment) register.
-2. Offset - specifies how far into that segment the target address is. Represented by the value of the `ip` register.
+1. la valeur de segment&nbsp;: elle permet de déterminer l’adresse de base d’un segment de 64&nbsp;Kio. Pour le code, cette valeur est contenue dans le registre&nbsp;`cs` (Code&nbsp;Segment, ou segment de code)&nbsp;;
+2. le déplacement (offset)&nbsp;: il indique la position de l’emplacement visé par rapport au début du segment. Pour la prochaine instruction à exécuter, il est contenu dans le registre&nbsp;`ip` (Instruction&nbsp;Pointer, ou pointeur d’instruction).
 
-For the instructions to execute, these are the `cs` and `ip` registers. Data is accessed through the `ds`, `es` and `ss` segment registers in the same way.
+Dans le cas des instructions à exécuter, il s’agit des registres&nbsp;`cs` et&nbsp;`ip`. L’accès aux données s’effectue de la même manière, à l’aide des registres de segment&nbsp;`ds`, `es` et `ss`.
 
-In real mode, the base address for a given segment selector is calculated as:
-
-```
-Base Address = Segment Selector << 4
-```
-
-To compute the final physical memory address, the CPU adds the base address to the offset:
+En mode réel, l’adresse de base du segment se calcule ainsi&nbsp;:
 
 ```
-Physical Address = Base Address + Offset
+Adresse de base = valeur de segment  << 4
 ```
 
-For example, if the value of the `cs:ip` is `0x2000:0x0010`, then the corresponding physical address will be:
+Pour obtenir l’adresse physique finale, le processeur ajoute le déplacement à l’adresse de base&nbsp;:
+
+```
+Adresse physique = adresse de base + déplacement
+```
+
+Par exemple, si le couple&nbsp;`cs:ip` vaut&nbsp;`0x2000:0x0010`, l’adresse physique correspondante est&nbsp;:
 
 ```python
 >>> hex((0x2000 << 4) + 0x0010)
 '0x20010'
 ```
 
-If we take the largest possible values for the segment selector and the offset - `0xFFFF:0xFFFF`, the resulting address will be:
+Avec les valeurs maximales pour le segment et le déplacement, soit&nbsp;`0xFFFF:0xFFFF`, nous obtenons&nbsp;:
 
 ```python
 >>> hex((0xffff << 4) + 0xffff)
 '0x10ffef'
 ```
 
-This gives us the address `0x10FFEF`, which is `65_519` bytes past the 1 MB boundary. Since, in real mode on the original **8086** CPU, the CPU could only access the first 1 MB of memory, any address above `0xFFFFF` would wrap around back to the beginning of the address space. On modern **386+** CPUs the physical bus is wider even in real mode, but the address computation is still based on the `segment:offset`.
+L’adresse obtenue, `0x10FFEF`, dépasse de&nbsp;`65_519` octets la limite de&nbsp;1&nbsp;Mio. Le&nbsp;**8086**&nbsp;d’origine ne pouvait accéder qu’au premier&nbsp;Mio de mémoire en mode réel. Au-delà de&nbsp;`0xFFFFF`, l’adressage reprenait donc à partir de zéro. Sur les processeurs&nbsp;**386** et ultérieurs, le bus d’adresses physiques est plus large, même en mode réel, mais le calcul de l’adresse repose toujours sur le couple segment:déplacement (`segment:offset`).
 
-Now that we understand the basics of real mode and its memory addressing limitations, let's return to the state after a hardware reset.
+Maintenant que nous avons vu les principes du mode réel et ses limites d’adressage, revenons à l’état du processeur après une réinitialisation matérielle.
 
-## First code executed after reset
+## Le premier code exécuté après la réinitialisation
 
-The system has just been powered on, the reset signal has been released, and the processor is waking up to execute first instructions. The [80386](https://en.wikipedia.org/wiki/Intel_80386) and later CPUs set the following [register](https://en.wikipedia.org/wiki/X86#x86_registers) values after a hardware reset:
+Le système vient d’être mis sous tension et le signal de réinitialisation a été désactivé. Le processeur s’apprête à exécuter ses premières instructions. Après une réinitialisation matérielle, les [registres](https://en.wikipedia.org/wiki/X86#x86_registers) des processeurs&nbsp;[80386](https://en.wikipedia.org/wiki/Intel_80386) et ultérieurs prennent les valeurs suivantes&nbsp;:
 
-| Register           | Value        | Meaning                                                                        |
-| ------------------ | ------------ | ------------------------------------------------------------------------------ |
-| `ip`               | `0xFFF0`     | Instruction pointer; execution starts here within the current code segment     |
-| `cs` (selector)    | `0xF000`     | Visible code segment selector value after reset                                |
-| `cs` (base)        | `0xFFFF0000` | Hidden descriptor base address loaded into `cs` during reset                   |
+| Registre| Valeur| Signification|
+|----------|----------|----------|
+| `ip`| `0xFFF0`| Pointeur d’instruction&nbsp;: indique la position de la première instruction à exécuter dans le segment de code courant.|
+| `cs`&nbsp;(sélecteur)| `0xF000`| Valeur visible du sélecteur de segment de code après la réinitialisation.|
+| `cs`&nbsp;(base)| `0xFFFF0000`| Adresse de base conservée dans la partie cachée du registre&nbsp;`cs`, initialisée lors de la réinitialisation.|
 
-In real mode, the base address is normally formed by shifting the 16-bit segment selector value 4 bits left to produce a 20-bit physical address. However, after the hardware reset the first instruction will be located at the special address. We may see that the segment selector in the `cs` register is loaded with `0xF000` but the hidden base address is loaded with `0xFFFF0000`. Instead of using the usual formula to get the address, the processor uses this value as the base address of the first instruction. Having the value of the base address and the offset (from the `ip` register), the starting address will be:
+En mode réel, l’adresse de base du segment est normalement obtenue en décalant de quatre bits vers la gauche la valeur du sélecteur de segment, codée sur 16&nbsp;bits. On obtient ainsi une adresse de base sur 20&nbsp;bits. Après une réinitialisation matérielle, la première instruction se trouve toutefois à une adresse particulière. Le sélecteur du registre&nbsp;`cs` prend la valeur&nbsp;`0xF000`, tandis que sa base cachée est initialisée à&nbsp;`0xFFFF0000`. Au lieu de calculer l’adresse de base selon la formule habituelle, le processeur utilise directement cette valeur. Il y ajoute ensuite le déplacement contenu dans le registre&nbsp;`ip` pour obtenir l’adresse de la première instruction&nbsp;:
 
 ```python
 >>> hex(0xffff0000 + 0xfff0)
 '0xfffffff0'
 ```
 
-We got `0xFFFFFFF0`, which is 16 bytes below 4GB. This is the very first address where the CPU starts the execution after reset. This address has a special name - [reset vector](https://en.wikipedia.org/wiki/Reset_vector). It is the memory location at which the CPU expects to find the first instruction to execute after reset. Usually it contains a [jump](https://en.wikipedia.org/wiki/JMP_%28x86_instruction%29) (`jmp`) instruction which points to the [BIOS](https://en.wikipedia.org/wiki/BIOS) or [UEFI](https://en.wikipedia.org/wiki/UEFI) entry point. For example, if we take a look at the [source code](https://github.com/coreboot/coreboot/blob/main/src/cpu/x86/entry16.S) of the [coreboot](https://www.coreboot.org/), we will see it there:
+Nous obtenons&nbsp;`0xFFFFFFF0`, soit 16&nbsp;octets avant la limite de 4&nbsp;Gio. C’est à cette adresse que le processeur commence à exécuter du code après une réinitialisation. Cette adresse est appelée [vecteur de réinitialisation](https://en.wikipedia.org/wiki/Reset_vector)&nbsp;: elle désigne l’emplacement mémoire où le processeur s’attend à trouver sa première instruction. À cette adresse se trouve généralement une instruction de [saut inconditionnel](https://en.wikipedia.org/wiki/JMP_%28x86_instruction%29) (`jmp`) vers le point d’entrée du&nbsp;[BIOS](https://en.wikipedia.org/wiki/BIOS) ou de&nbsp;l’[UEFI](https://en.wikipedia.org/wiki/UEFI). On en trouve par exemple une dans le [code source](https://github.com/coreboot/coreboot/blob/main/src/cpu/x86/entry16.S) de [coreboot](https://www.coreboot.org/)&nbsp;:
 
 <!-- https://raw.githubusercontent.com/coreboot/coreboot/refs/heads/main/src/cpu/x86/entry16.S#L155-L159 -->
+
 ```assembly
-  /* This is the first instruction the CPU runs when coming out of reset. */
+  /* Première instruction exécutée par le processeur à la sortie de la réinitialisation. */
 .section ".reset", "ax", %progbits
 .globl _start
 _start:
 	jmp		_start16bit
 ```
 
-To prove that this code is located at the `0xFFFFFFF0` address, we may take a look at the [linker script](https://github.com/coreboot/coreboot/blob/main/src/arch/x86/bootblock.ld):
+Pour vérifier que ce code se trouve bien à l’adresse&nbsp;`0xFFFFFFF0`, nous pouvons consulter le [script de l’éditeur de liens](https://github.com/coreboot/coreboot/blob/master/src/arch/x86/bootblock.ld)&nbsp;:
 
-<!-- https://raw.githubusercontent.com/coreboot/coreboot/refs/heads/main/src/arch/x86/bootblock.ld#L8-L8 -->
+<!-- https://raw.githubusercontent.com/coreboot/coreboot/refs/heads/master/src/arch/x86/bootblock.ld#L8-L8 -->
+
 ```linker-script
 #define RESET_VECTOR 0xfffffff0
 ```
-
 <!-- https://raw.githubusercontent.com/coreboot/coreboot/refs/heads/main/src/arch/x86/bootblock.ld#L78-L81 -->
 ```linker-script
 	. = RESET_VECTOR;
@@ -104,53 +105,52 @@ To prove that this code is located at the `0xFFFFFFF0` address, we may take a lo
 	}
 ```
 
-The address `0xFFFFFFF0` is much larger than `0xFFFFF` (1MB). How can the CPU access this address in real mode? The answer is the hidden base of the `cs` register we saw above. The usual `selector << 4` formula can't produce anything above `0x10FFEF`, but right after reset the base is `0xFFFF0000`, so the CPU reaches the top of the 4GB address space even in real mode. This lasts only until the first far jump reloads `cs`. After that, the base is calculated the usual way again.
+L’adresse&nbsp;`0xFFFFFFF0` est bien supérieure à&nbsp;`0xFFFFF` (limite du premier Mio de mémoire). Comment le processeur peut-il accéder à cette adresse en mode réel&nbsp;? La réponse réside dans l’adresse de base cachée du registre cs, que nous avons vue précédemment. La formule habituelle sélecteur&nbsp;<<&nbsp;4 ne permet pas d’obtenir une adresse de base supérieure à&nbsp;0xFFFF0, mais immédiatement après la réinitialisation, cette adresse de base vaut&nbsp;0xFFFF0000. Le processeur peut donc accéder à l’extrémité supérieure de l’espace d’adressage de 4&nbsp;Gio, même en mode réel. Cette particularité ne subsiste que jusqu’au premier saut lointain (*far&nbsp;jump*) qui recharge le registre&nbsp;cs. L’adresse de base est ensuite de nouveau calculée selon la méthode habituelle.
 
-When the CPU wakes up, it reads the jump at the `0xFFFFFFF0` address, jumps into the firmware, and the long chain of the boot process begins. This is the very first step on the way to boot the Linux kernel.
+À la sortie de la réinitialisation, le processeur lit l’instruction de saut située à l’adresse&nbsp;`0xFFFFFFF0`, puis poursuit l’exécution dans le micrologiciel (firmware). La longue séquence de démarrage commence alors&nbsp;: c’est la toute première étape du processus qui conduit au démarrage du noyau Linux.
 
-## From power-on to bootloader
+## De la mise sous tension au chargeur d’amorçage
 
-We stopped at the point when a CPU jumps from the reset vector to the firmware. On a legacy PC, that means the BIOS. On modern computers it is UEFI. In the next parts we will see the booting process on a legacy PC using the BIOS. The UEFI boot process may be covered later.
+Nous en étions au moment où le processeur passe du vecteur de réinitialisation au micrologiciel&nbsp;: le&nbsp;BIOS sur les&nbsp;PC à micrologiciel traditionnel&nbsp;; ou l’UEFI&nbsp;sur les ordinateurs modernes. Dans les prochaines parties, nous examinerons le démarrage d’un&nbsp;PC utilisant le&nbsp;BIOS. Le processus de démarrage&nbsp;UEFI sera peut-être abordé ultérieurement.
 
-The first job of BIOS is to bring the system into a working state. It runs a series of hardware checks and initializations - memory tests, peripheral setup, chipset configuration - all part of the [POST](https://en.wikipedia.org/wiki/Power-on_self-test) routine. Once everything is checked, the next step is to find an operating system to boot. The BIOS doesn't pick just a random disk. It follows a boot order, a list stored in its configuration.
+Le&nbsp;BIOS commence par rendre le système opérationnel. Il procède à une série de vérifications et d’initialisations matérielles&nbsp;: tests de la mémoire, initialisation des périphériques et configuration du jeu de composants (chipset). Ces opérations font partie de l’autotest à la mise sous tension, ou&nbsp;[POST](https://en.wikipedia.org/wiki/Power-on_self-test) (Power-On Self-Test). Une fois ces vérifications terminées, il recherche un système d’exploitation à démarrer. Le&nbsp;BIOS ne choisit pas un disque au hasard&nbsp;: il suit un ordre de démarrage défini dans sa configuration.
 
-When the BIOS tries to boot from a hard drive, it looks for a [boot sector](https://en.wikipedia.org/wiki/Boot_sector). On hard drives partitioned with an [MBR partition layout](https://en.wikipedia.org/wiki/Master_boot_record), the boot sector is the first `512`-byte sector. Its first `446` bytes are available for boot code, followed by a `64`-byte partition table, and the final two bytes must be `0x55` and `0xAA`. These last two bytes tell the BIOS something like "yes - this device is bootable". Once the BIOS finds the valid boot sector, it copies it into the fixed memory location at `0x7C00`, jumps there and starts executing it.
+Lorsqu’il tente de démarrer à partir d’un disque dur, il y recherche un&nbsp;[secteur d’amorçage](https://en.wikipedia.org/wiki/Boot_sector). Sur les disques durs utilisant le [schéma de partitionnement&nbsp;MBR](https://en.wikipedia.org/wiki/Master_boot_record), le secteur d’amorçage est le premier secteur du disque, d’une taille de&nbsp;`512`&nbsp;octets. Les `446`&nbsp;premiers octets sont disponibles pour le code d’amorçage, suivis d’une table de partitions de `64`&nbsp;octets. Les deux derniers octets doivent avoir les valeurs&nbsp;`0x55` et&nbsp;`0xAA`&nbsp;: cette signature permet au&nbsp;BIOS de reconnaître un secteur d’amorçage potentiellement valide. Une fois ce secteur identifié, le&nbsp;BIOS le copie en mémoire à l’adresse physique&nbsp;`0x7C00`, puis y transfère le contrôle pour en exécuter le code.
 
-In general, real mode's memory map is as follows:
+Voici l’organisation générale de la mémoire en mode réel&nbsp;:
 
-| Address Range         | Description                          |
-|-----------------------|--------------------------------------|
-| 0x00000000-0x000003FF | Real Mode Interrupt Vector Table     |
-| 0x00000400-0x000004FF | BIOS Data Area                       |
-| 0x00000500-0x00007BFF | Unused                               |
-| 0x00007C00-0x00007DFF | Bootloader                           |
-| 0x00007E00-0x0009FBFF | Unused                               |
-| 0x0009FC00-0x0009FFFF | Extended BIOS Data Area              |
-| 0x000A0000-0x000BFFFF | Video RAM (VRAM) Memory              |
-| 0x000B0000-0x000B7FFF | Monochrome Video Memory              |
-| 0x000B8000-0x000BFFFF | Color Video Memory                   |
-| 0x000C0000-0x000C7FFF | Video ROM BIOS                       |
-| 0x000C8000-0x000EFFFF | BIOS Shadow Area                     |
-| 0x000F0000-0x000FFFFF | System BIOS                          |
+| Plage d’adresses| Description|
+|----------|----------|
+| 0x00000000–0x000003FF| Table des vecteurs d’interruption du mode réel|
+| 0x00000400–0x000004FF| Zone de données du&nbsp;BIOS|
+| 0x00000500–0x00007BFF| Zone inutilisée|
+| 0x00007C00–0x00007DFF| Chargeur d’amorçage|
+| 0x00007E00–0x0009FFFF| Zone inutilisée|
+| 0x000A0000–0x000BFFFF| Mémoire vidéo (VRAM)|
+| 0x000B0000–0x000B7FFF| Mémoire vidéo monochrome|
+| 0x000B8000–0x000BFFFF| Mémoire vidéo couleur|
+| 0x000C0000–0x000C7FFF| BIOS&nbsp;vidéo en mémoire&nbsp;ROM|
+| 0x000C8000–0x000EFFFF| Zone de copie du&nbsp;BIOS en mémoire vive|
+| 0x000F0000–0x000FFFFF| BIOS&nbsp;système|
 
-We can do a simple experiment and create a very primitive boot code:
+Pour illustrer cela, nous pouvons faire une petite expérience en créant un code d’amorçage rudimentaire&nbsp;:
 
 ```assembly
 ;;
-;; Note: this example is written using NASM assembler
+;; Remarque : cet exemple utilise l’assembleur NASM
 ;;
 [BITS 16]
 
 boot:
-    ;; Symbol to print
+    ;; Caractère à afficher
     mov al, '!'
-    ;; TTY-style text output
+    ;; Affichage d’un caractère en mode télétype (TTY)
     mov ah, 0x0e
-    ;; Display page number
+    ;; Numéro de la page d’affichage
     mov bh, 0x00
-    ;; Color
+    ;; Couleur du caractère (en mode graphique)
     mov bl, 0x07
-    ;; Interrupt call
+    ;; Appel de l’interruption vidéo du BIOS
     int 0x10
     jmp $
 
@@ -160,15 +160,15 @@ db 0x55
 db 0xaa
 ```
 
-You can build and run this code using the following commands:
+Vous pouvez assembler et exécuter ce code à l’aide des commandes suivantes&nbsp;:
 
 ```bash
 nasm -f bin boot.S && qemu-system-x86_64 boot -nographic
 ```
 
-This will instruct [QEMU](https://www.qemu.org/) virtual machine to use the `boot` binary that we just built as a disk image. Since the binary generated by the assembly code above fulfills the requirements of the boot sector (we end it with the magic sequence), QEMU will treat the binary as the master boot record (MBR) of a disk image.
+[QEMU&nbsp;](https://www.qemu.org/)utilise alors le fichier binaire&nbsp;`boot`, que nous venons de générer, comme image disque. Le binaire généré à partir du code assembleur ci-dessus respecte le format attendu d’un secteur d’amorçage, notamment grâce à la signature placée à la fin du secteur. Lorsqu’il est utilisé comme image disque dans&nbsp;QEMU, le&nbsp;BIOS de la machine virtuelle peut donc charger et exécuter son code, même en l’absence de table de partitions.
 
-If you did everything correctly, you will see something like this after run of the command above:
+Si tout s’est bien passé, l’exécution de la commande ci-dessus affichera un résultat semblable à celui-ci&nbsp;:
 
 ```
 SeaBIOS (version 1.17.0-5.fc42)
@@ -179,88 +179,91 @@ Booting from Hard Disk...
 !
 ```
 
-Of course, a real-world boot sector has "slightly" more code for loading an operating system instead of printing an exclamation mark, but it may be interesting to experiment. In this example, we can see that the code will be executed in `16-bit` real mode which is specified by the `[BITS 16]` directive. After starting, it calls the [0x10](https://en.wikipedia.org/wiki/INT_10H) interrupt, which just prints the `!` symbol. The `times` directive pads the binary with zeros up to the `510th` byte. In the end we "hard-code" the last two magic bytes `0x55` and `0xAA`. To exit from the virtual machine, you can press - `Ctrl+a x`.
+Bien entendu, un véritable secteur d’amorçage contient «&nbsp;un peu&nbsp;» plus de code pour charger un système d’exploitation plutôt que d’afficher un point d’exclamation, mais cet exemple se prête bien à l’expérimentation. La directive&nbsp;`[BITS 16]` indique à l’assembleur de générer du code&nbsp;`16 bits`, destiné ici à être exécuté en mode réel. Le code appelle ensuite le service d’affichage de l’interruption&nbsp;[0x10](https://en.wikipedia.org/wiki/INT_10H) du&nbsp;BIOS pour afficher le caractère&nbsp;`!`. La directive&nbsp;`times` ajoute autant d’octets nuls que nécessaire pour atteindre une taille de `510`&nbsp;octets. Nous ajoutons ensuite explicitement les deux derniers octets&nbsp;`0x55` et&nbsp;`0xAA`, qui constituent la signature d’amorçage. Pour quitter la machine virtuelle, appuyez sur&nbsp;`Ctrl+a x`.
 
-From this point onwards, the BIOS hands control over to the bootloader.
+À ce stade, le&nbsp;BIOS a passé la main au chargeur d’amorçage.
 
-## The bootloader stage
+## La phase du chargeur d’amorçage
 
-There are a number of different bootloaders that can boot Linux kernel, such as [GRUB 2](https://www.gnu.org/software/grub/), [syslinux](http://www.syslinux.org/wiki/index.php/The_Syslinux_Project), [systemd-boot](https://www.freedesktop.org/software/systemd/man/latest/systemd-boot.html), and others. The Linux kernel has a [Boot protocol](https://github.com/torvalds/linux/blob/master/Documentation/arch/x86/boot.rst) which specifies the requirements for a bootloader to implement Linux support. In this part, we will take a short look how GRUB 2 does loading.
+Plusieurs chargeurs d’amorçage permettent de démarrer le noyau&nbsp;Linux, notamment&nbsp;[GRUB 2](https://www.gnu.org/software/grub/), [syslinux](http://www.syslinux.org/wiki/index.php/The_Syslinux_Project), [systemd-boot](https://www.freedesktop.org/software/systemd/man/latest/systemd-boot.html). Le noyau définit un [protocole de démarrage](https://github.com/torvalds/linux/blob/master/Documentation/arch/x86/boot.rst) qui précise les exigences à respecter pour qu’un chargeur puisse le prendre en charge. Dans cette partie, nous examinerons brièvement la manière dont&nbsp;GRUB&nbsp;2 charge le noyau.
 
-Continuing from where we left off - the BIOS has now selected a boot device, found its boot sector, loaded it into memory and passed control to the code located there. GRUB 2 bootloader consists of multiple [stages](https://www.gnu.org/software/grub/manual/grub/grub.html#Images). The first stage of the boot code is in the [boot.S](https://github.com/rhboot/grub2/blob/master/grub-core/boot/i386/pc/boot.S) source code file. Due to the limited amount of space for the first boot sector, this code has only a single goal - to load [core image](https://www.gnu.org/software/grub/manual/grub/html_node/Images.html) into memory and jump to it.
+Reprenons là où nous en étions&nbsp;: le&nbsp;BIOS a sélectionné un périphérique de démarrage, trouvé son secteur d’amorçage, chargé celui-ci en mémoire et transféré le contrôle au code qu’il contient. Le chargeur d’amorçage GRUB&nbsp;2 comporte plusieurs [étapes](https://www.gnu.org/software/grub/manual/grub/grub.html#Images). Le code de la première étape se trouve dans le fichier source&nbsp;[boot.S](https://github.com/rhboot/grub2/blob/master/grub-core/boot/i386/pc/boot.S). L’espace disponible dans le secteur d’amorçage étant très limité, ce code a un seul objectif&nbsp;: charger l’[image principale](https://www.gnu.org/software/grub/manual/grub/html_node/Images.html) de&nbsp;GRUB (*core&nbsp;image*) en mémoire, puis lui transférer le contrôle.
 
-The core image starts with [diskboot.S](https://github.com/rhboot/grub2/blob/master/grub-core/boot/i386/pc/diskboot.S), which is usually stored right after the first sector of the disk. The code from the `diskboot.S` file loads the rest of the core image into memory. The core image contains the code of the loader itself and drivers for reading different filesystems. After the whole core image is loaded into memory, the execution continues from the [grub_main](https://github.com/rhboot/grub2/blob/master/grub-core/kern/main.c) function. This is where GRUB sets up the environment it needs to operate:
+Cette image commence par le code issu de&nbsp;[diskboot.S](https://github.com/rhboot/grub2/blob/master/grub-core/boot/i386/pc/diskboot.S), généralement placé juste après le premier secteur du disque. Le code du fichier&nbsp;`diskboot.S` charge le reste de l’image principale en mémoire. Celle-ci contient le code du chargeur lui-même ainsi que les pilotes permettant de lire différents systèmes de fichiers. Une fois l’image principale entièrement chargée en mémoire, l’exécution se poursuit dans la fonction&nbsp;[grub_main](https://github.com/rhboot/grub2/blob/master/grub-core/kern/main.c). C’est à ce stade que&nbsp;GRUB prépare son environnement de fonctionnement&nbsp;:
 
-- Initializes the console so messages and menus can be displayed.
-- Sets the root device - the disk from which GRUB will read modules and configuration files.
-- Loads and parses the GRUB configuration file.
-- Loads required modules.
+- il initialise la console pour pouvoir afficher les messages et les menus&nbsp;;
+- il définit le périphérique racine, à partir duquel il lira les fichiers, notamment les modules et les fichiers de configuration&nbsp;;
+- il charge et analyse son fichier de configuration&nbsp;;
+- il charge les modules nécessaires.
 
-Once these tasks are complete, we may see the familiar GRUB menu where we can choose the operating system we want to load. When we select one of the menu entries, GRUB executes the [boot](https://www.gnu.org/software/grub/manual/grub/grub.html#boot) command which boots the selected operating system. So how does the loader load the Linux kernel? To answer this question, we need to get back to the Linux kernel boot protocol.
+Une fois ces tâches terminées, le menu habituel de&nbsp;GRUB peut s’afficher, nous permettant de choisir le système d’exploitation à démarrer. Lorsque nous sélectionnons une entrée du menu, GRUB&nbsp;exécute la commande&nbsp;[boot](https://www.gnu.org/software/grub/manual/grub/grub.html#boot), qui démarre le système d’exploitation choisi. Mais comment le chargeur procède-t-il pour charger le noyau&nbsp;Linux&nbsp;? Pour le comprendre, revenons au protocole de démarrage du noyau.
 
-As we can read in the [documentation](https://github.com/torvalds/linux/blob/master/Documentation/arch/x86/boot.rst), the bootloader must load the kernel into memory, fill some fields in the kernel setup header and pass control to the kernel code. The kernel image begins with a legacy boot sector, followed by the real-mode setup code. This early part of the image contains a special structure called the kernel setup header. It is located at the `0x01F1` offset from the beginning of the kernel image and contains fields that describe how the kernel should be loaded and started. We may look at the boot [linker script](https://github.com/torvalds/linux/blob/master/arch/x86/boot/setup.ld) to confirm the value of this offset:
+La&nbsp;[documentation](https://github.com/torvalds/linux/blob/master/Documentation/arch/x86/boot.rst) indique que le chargeur d’amorçage doit charger le noyau en mémoire, renseigner certains champs de son en-tête de configuration (*setup&nbsp;header*), puis transférer le contrôle au code du noyau. L’image du noyau commence par un secteur d’amorçage historique, suivi du code de configuration exécuté en mode réel. Cette première partie contient une structure particulière&nbsp;: l’en-tête de configuration du noyau (*kernel&nbsp;setup&nbsp;header*). Cet en-tête se trouve à un déplacement de&nbsp;`0x01F1` par rapport au début de l’image du noyau&nbsp;; il contient des champs qui précisent comment charger et démarrer le noyau. Nous pouvons vérifier la valeur de ce déplacement dans le [script de l’éditeur de liens](https://github.com/torvalds/linux/blob/master/arch/x86/boot/setup.ld) utilisé pour le code de démarrage&nbsp;:
 
-<!-- https://raw.githubusercontent.com/torvalds/linux/refs/heads/master/arch/x86/boot/setup.ld#L70-L70 -->
+<!-- https://raw.githubusercontent.com/torvalds/linux/refs/heads/master/arch/x86/boot/setup.ld#L70-70 -->
+
 ```linker-script
 	. = ASSERT(hdr == 0x1f1, "The setup header has the wrong offset!");
 ```
 
-The kernel [setup header](https://github.com/torvalds/linux/blob/master/arch/x86/boot/header.S) is split into two parts and the first part starts from the following fields:
+L’[en-tête de configuration](https://github.com/torvalds/linux/blob/master/arch/x86/boot/header.S) du noyau se compose de deux parties. La première commence par les champs suivants&nbsp;:
 
 <!-- https://raw.githubusercontent.com/torvalds/linux/refs/heads/master/arch/x86/boot/header.S#L233-L241 -->
+
 ```assembly
 	.globl	hdr
 hdr:
 		.byte setup_sects - 1
 root_flags:	.word ROOT_RDONLY
 syssize:	.long ZO__edata / 16
-ram_size:	.word 0			/* Obsolete */
+ram_size:	.word 0			/* Obsolète */
 vid_mode:	.word SVGA_MODE
-root_dev:	.word 0			/* Default to major/minor 0/0 */
+root_dev:	.word 0			/* Numéros majeur/mineur 0/0 par défaut */
 boot_flag:	.word 0xAA55
 ```
 
-The bootloader may fill some of these fields in the setup header which are marked as being type `write` or `modify` in the Linux boot protocol. The values set by the bootloader will be taken from its configuration or will be calculated during boot. Of course we will not go over full descriptions and explanations of all the fields of the kernel setup header. Instead, we will take a look closer at this or that field if we meet it during our research of the kernel code.
+Le chargeur d’amorçage peut renseigner certains champs de cet en-tête, désignés comme étant de type&nbsp;`write` ou&nbsp;`modify` dans le protocole de démarrage du noyau&nbsp;Linux. Les valeurs qu’il y inscrit proviennent de sa configuration ou sont calculées au cours du démarrage. Nous n’allons pas détailler ici tous les champs de l’en-tête de configuration du noyau. Nous les examinerons au fur et à mesure que nous les rencontrerons dans le code.
 
-According to the Linux kernel boot protocol, memory will be mapped as follows after loading the kernel:
+Selon le protocole de démarrage du noyau&nbsp;Linux, la mémoire sera organisée comme suit une fois le noyau chargé&nbsp;:
 
 ```
-              ~                        ~
-              |  Protected-mode kernel |
-100000        +------------------------+
-              |  I/O memory hole       |
-0A0000        +------------------------+
-              |  Reserved for BIOS     |      Leave as much as possible unused
-              ~                        ~
-              |  Command line          |      (Can also be below the X+10000 mark)
-X+10000       +------------------------+
-              |  Stack/heap            |      For use by the kernel real-mode code.
-X+08000       +------------------------+
-              |  Kernel setup          |      The kernel real-mode code.
-              |  Kernel boot sector    |      The kernel legacy boot sector.
-X             +------------------------+
-              |  Boot loader           |      <- Boot sector entry point 0000:7C00
-001000        +------------------------+
-              |  Reserved for MBR/BIOS |
-000800        +------------------------+
-              |  Typically used by MBR |
-000600        +------------------------+
-              |  BIOS use only         |
-000000        +------------------------+
+              ~                                        ~
+              |  	Noyau en mode protégé              |
+100000        +----------------------------------------+
+              |  	Zone réservée aux E/S              |
+0A0000        +----------------------------------------+
+              |  Zone réservée au BIOS                 |      Laisser autant d’espace libre que possible.
+              ~                                        ~
+              |  	Ligne de commande                  |      (Peut également se trouver en dessous de X+10000)
+X+10000       +----------------------------------------+
+              |  Pile et tas                           |      Utilisés par le code du noyau en mode réel.
+X+08000       +----------------------------------------+
+              |  Configuration du noyau                |      Code du noyau exécuté en mode réel.
+              |  Secteur d’amorçage du noyau           |      Secteur d’amorçage hérité.
+X             +----------------------------------------+
+              |  	Chargeur d’amorçage                |      <- Point d’entrée du secteur d’amorçage : 0000:7C00.
+001000        +----------------------------------------+
+              |  	Zone réservée au MBR et au BIOS    |
+000800        +----------------------------------------+
+              |  Zone généralement utilisée par le MBR |
+000600        +----------------------------------------+
+              |  	Zone réservée au BIOS              |
+000000        +----------------------------------------+
 
-... where the address X is as low as the design of the boot loader permits.
+... l’adresse X doit être aussi basse que le permet la conception du chargeur d’amorçage.
 ```
 
-We can see that when the bootloader transfers control to the kernel, execution starts right after the kernel's boot sector - that is, at the address `X` plus the length of the boot sector. The value of this `X` depends on how the kernel is loaded. For example if I try to load kernel just with [qemu](https://www.qemu.org/), the starting address of the kernel image is at `0x10000`:
+Lorsque le chargeur d’amorçage transfère le contrôle au noyau, l’exécution commence juste après le secteur d’amorçage de l’image, à l’adresse&nbsp;`X` augmentée de la taille de ce secteur. La valeur de&nbsp;`X` dépend de la manière dont le noyau est chargé. Par exemple, si je charge le noyau directement avec&nbsp;[QEMU](https://www.qemu.org/), son image commence à l’adresse&nbsp;`0x10000`&nbsp;:
 
 ```bash
 hexdump -C /tmp/dump | grep MZ
 00010000  4d 5a 00 00 00 00 00 00  00 00 00 00 00 00 00 00  |MZ..............|
 ```
 
-If the kernel is built with the `CONFIG_EFI_STUB` option, which is enabled in most configurations, the kernel image starts from `4D 5A` bytes, as you may see in the beginning of the kernel setup code:
+Si le noyau est compilé avec l’option&nbsp;CONFIG_EFI_STUB, activée dans la plupart des configurations, l’image du noyau commence par les octets&nbsp;`4D 5A`, comme on peut le constater au début du code de configuration du noyau&nbsp;:
 
 <!-- https://raw.githubusercontent.com/torvalds/linux/refs/heads/master/arch/x86/boot/header.S#L42-L46 -->
+
 ```assembly
 	.code16
 	.section ".bstext", "ax"
@@ -269,16 +272,17 @@ If the kernel is built with the `CONFIG_EFI_STUB` option, which is enabled in mo
 	.word	IMAGE_DOS_SIGNATURE
 ```
 
-If you want to get a similar memory dump, follow these steps. First of all, you need to build kernel. If you do not know how to do it, you can find detailed instruction [here](https://github.com/0xAX/linux-insides/blob/master/Contributing/linux-contributing-1.md). On the diagram above, we can see that the `Protected-mode` kernel starts from `0x100000`. Knowing this address, we can set a breakpoint on it. First, start the kernel in the qemu virtual machine with the following command:
+Pour obtenir un vidage mémoire similaire, suivez les étapes ci-dessous. Commencez par compiler le noyau. Si vous ne savez pas comment procéder, vous trouverez des instructions détaillées [ici](https://github.com/0xAX/linux-insides/blob/master/Contributing/linux-contributing-1.md). Le schéma ci-dessus indique que la partie du noyau exécutée en mode protégé (`Protected-mode`) commence à l’adresse&nbsp;`0x100000`. 
+À partir de cette information, nous pouvons lancer le noyau dans une machine virtuelle&nbsp;QEMU avec la commande suivante&nbsp;:
 
 ```bash
 qemu-system-x86_64 -kernel ./arch/x86/boot/bzImage \
-                   -nographic                      \
-                   -append "console=ttyS0 nokaslr" \
-                   -s -S
+                        -nographic                            \
+                        -append "console=ttyS0 nokaslr"       \
+                         -s -S
 ```
 
-After the virtual machine is started, we can attach the debugger to it, set up a breakpoint on the entry point and get the dump:
+Une fois la machine virtuelle démarrée, nous pouvons connecter le débogueur, placer un point d’arrêt au point d’entrée du noyau et extraire le contenu de la mémoire&nbsp;:
 
 ```bash
 gdb vmlinux
@@ -291,9 +295,9 @@ Breakpoint 1, 0x0000000000100000 in ?? ()
 (gdb) dump binary memory /tmp/dump 0x0000 0x20000
 ```
 
-After this you should be able to find your dump in the `/tmp/dump`.
+Vous devriez ensuite trouver le vidage mémoire dans le fichier&nbsp;`/tmp/dump`.
 
-If we try to load Linux kernel using GRUB 2 bootloader, this `X` address will be `0x90000`. Let's take a look how to do it and check. First of all you need to prepare image with kernel and GRUB 2. To do so execute the following commands:
+Si nous chargeons le noyau Linux avec le chargeur d’amorçage GRUB&nbsp;2, l’adresse&nbsp;`X` sera&nbsp;`0x90000`. Voyons comment procéder pour le vérifier. Commencez par préparer une image disque contenant le noyau et GRUB&nbsp;2. Pour cela, exécutez les commandes suivantes&nbsp;:
 
 ```bash
 qemu-img create hdd.img 64M
@@ -314,100 +318,101 @@ sudo umount /mnt/tmp
 sudo losetup -d "${LO_DEVICE}"
 ```
 
-Now we can run qemu virtual machine with our image:
+Nous pouvons maintenant lancer une machine virtuelle&nbsp;QEMU avec notre image disque&nbsp;:
 
 ```bash
 qemu-system-x86_64 -drive format=raw,file=hdd.img -m 256M -s -S -no-reboot -no-shutdown -vga virtio
 ```
 
-Connect with [gdb](https://sourceware.org/gdb/) debugger and set up a breakpoint:
+Connectez ensuite le débogueur&nbsp;[GDB](https://sourceware.org/gdb/) à la machine virtuelle et définissez un point d’arrêt&nbsp;:
 
-```bash
+```
 gdb
 (gdb) target remote localhost:1234
 Remote debugging using localhost:1234
-(gdb) hbreak *0x90200
+(gdb) break *0x90200
 Hardware assisted breakpoint 1 at 0x90200
 (gdb) c
 Continuing.
 ```
 
-If you did everything correctly, you will see the GRUB 2 prompt in the qemu window. Execute the following commands:
+Si tout s’est bien passé, l’invite de commandes de GRUB&nbsp;2 s’affiche dans la fenêtre de QEMU. Exécutez les commandes suivantes&nbsp;:
 
 ```
 set pager=1
 set debug=all
-linux16 /boot/bzImage
+linux /boot/bzImage
 boot
 ```
 
-During the execution of the `linux16` command, you will see the debug line:
+Lors de l’exécution de la commande&nbsp;`linux`, la ligne de débogage suivante s’affiche&nbsp;:
 
 ```
 relocator: min_addr = 0x0, max_addr = 0xffffffff, target = 0x90000
 ```
 
-That confirms that the kernel image will be loaded at the `0x90000` address. During execution of the `boot` command, the breakpoint should be caught. In debugger you can execute `i r` command and see that we are at the `0x9020:0x0000`:
+Elle confirme que l’image du noyau sera chargée à l’adresse&nbsp;`0x90000`. Lors de l’exécution de la commande&nbsp;`boot`, l’exécution devrait s’interrompre au point d’arrêt défini précédemment. Dans le débogueur, vous pouvez alors exécuter la commande&nbsp;`i r` pour vérifier que vous vous trouvez à l’adresse&nbsp;`0x9020:0x0000`&nbsp;:
 
 ```
 rip            0x0                 0x0
 cs             0x9020              36896
 ```
-
-As in the QEMU example above, we can take a memory dump here as well, this time up to `0x100000` to cover the kernel setup code:
+ Comme dans l’exemple avec&nbsp;QEMU ci-dessus, nous pouvons également effectuer un vidage mémoire, cette fois jusqu'à l'adresse&nbsp;`0x100000`, de manière à inclure le code de configuration du noyau&nbsp;:
 
 ```
 (gdb) dump binary memory /tmp/dump 0x0000 0x100000
 ```
 
-Now we can check that the kernel image is in its place:
+Nous pouvons maintenant examiner le vidage mémoire à l’adresse&nbsp;`0x90000`&nbsp;:
 
 ```bash
 hexdump -C /tmp/dump | grep 00090000
 00090000  4d 5a 00 00 00 00 00 00  00 00 00 00 00 00 00 00  |MZ..............|
 ```
 
-We can see the same `MZ` header from which the Linux kernel image starts. In addition, we can inspect the memory at the `0x90200` address to see that there is the kernel setup code entry point and the second part of the kernel setup header:
+Nous retrouvons la signature&nbsp;`MZ` présente au début de l’image du noyau&nbsp;Linux. Nous pouvons également examiner le contenu de la mémoire à l’adresse&nbsp;`0x90200` pour y retrouver l’en-tête de configuration du noyau&nbsp;:
 
 ```bash
 hexdump -C /tmp/dump | grep 00090200
 00090200  eb 6a 48 64 72 53 0f 02  00 00 00 00 00 10 00 43  |.jHdrS.........C|
 ```
 
-If you continue to execute `si` commands in the debugger CLI, you will go step by step through the early kernel setup code. If you exit from the debugger, you will see the continuation of the kernel loading procedure.
+Si vous continuez à exécuter la commande &nbsp;`si` dans l’interface en ligne de commande du débogueur, vous parcourrez pas à pas le code de configuration du noyau. Si vous quittez le débogueur, vous pourrez observer la suite du processus de chargement du noyau.
 
-## The beginning of the kernel setup stage
+## Le début de la phase de configuration initiale du noyau
 
-The bootloader has now loaded the Linux kernel and the kernel setup code into memory, filled the header fields, and then jumped to the corresponding memory address. Finally, we are in the kernel 🎉
+Le chargeur d’amorçage a maintenant chargé en mémoire le noyau&nbsp;Linux et son code de configuration, renseigné les champs de l’en-tête, puis transféré le contrôle à l’adresse correspondante. Nous voici enfin dans le noyau&nbsp;! 🎉
 
-Technically, the kernel itself hasn't run yet but only early kernel setup code. First, the kernel setup part must switch from the real mode to [protected mode](https://en.wikipedia.org/wiki/Protected_mode), and after this switch to the [long mode](https://en.wikipedia.org/wiki/Long_mode), to configure the kernel decompressor, and finally decompress the kernel and jump to it. Execution of the kernel setup code starts from [arch/x86/boot/header.S](https://github.com/torvalds/linux/blob/master/arch/x86/boot/header.S) at the `_start` symbol:
+À proprement parler, toutefois, le noyau lui-même ne s’exécute pas encore&nbsp;: seul son code de configuration initiale est en cours d’exécution. Il faut d’abord passer du mode réel au [mode protégé](https://en.wikipedia.org/wiki/Protected_mode), puis au [mode long](https://en.wikipedia.org/wiki/Long_mode), préparer le décompresseur du noyau et, enfin, décompresser le noyau et lui transférer le contrôle. L’exécution du code de configuration du noyau commence dans le fichier&nbsp;[arch/x86/boot/header.S](https://github.com/torvalds/linux/blob/master/arch/x86/boot/header.S), au symbole&nbsp;`_start`&nbsp;:
 
 <!-- https://raw.githubusercontent.com/torvalds/linux/refs/heads/master/arch/x86/boot/header.S#L246-L256 -->
+
 ```assembly
 _start:
-		# Explicitly enter this as bytes, or the assembler
-		# tries to generate a 3-byte jump here, which causes
-		# everything else to push off to the wrong offset.
-		.byte	0xeb		# short (2-byte) jump
+		# Encoder explicitement cette instruction sous forme d’octets,
+		# sinon l’assembleur tente de générer un saut de 3 octets,
+		# ce qui décale tout le reste et fausse les déplacements.
+		.byte	0xeb		# saut court (2 octets)
 		.byte	start_of_setup-1f
 1:
 
-	# Part 2 of the header, from the old setup.S
+	# Deuxième partie de l’en-tête, issue de l’ancien fichier setup.S
 
-		.ascii	"HdrS"		# header signature
+		.ascii	"HdrS"		# signature de l’en-tête
 ```
 
-The very first instruction we encounter here is [jmp](https://en.wikipedia.org/wiki/JMP_(x86_instruction)) specified by the `0xEB` opcode. The second byte defines the offset to jump to. As described in the [Intel® 64 and IA-32 Architectures Software Developer Manuals](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html):
+La toute première instruction que nous rencontrons ici est un saut&nbsp;[jmp](https://en.wikipedia.org/wiki/JMP_(x86_instruction)), encodé par un code d’opération (*opcode*)&nbsp;`0xEB`. Le deuxième octet indique le déplacement relatif du saut. Comme l’indiquent les manuels [*Intel® 64 and IA-32 Architectures Software Developer Manuals*](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html)&nbsp;:
 
-> The target operand specifies either an absolute offset (that is an offset from the base of the code segment) or a relative offset (a signed displacement relative to the current value of the instruction pointer in the EIP register).
->
-> -- *Intel® 64 and IA-32 Architectures Software Developer's Manual*, vol. 2A, "JMP—Jump"
+> «&nbsp;L’opérande cible indique soit un déplacement absolu, mesuré depuis l’adresse de base du segment de code, soit un déplacement relatif signé par rapport à la valeur courante du pointeur d’instruction dans le registre&nbsp;EIP.&nbsp;»
+> 
+> \-- *Intel® 64 and IA-32 Architectures Software Developer's Manual*, vol.&nbsp;2A, «&nbsp;JMP—Jump&nbsp;» (traduction de l’anglais).
 
-If you've never met the `Nf` syntax before, `1f` means the next label `1` that will appear in the code. Immediately after those two bytes, we can see the label `1` located right before the beginning of the second part of the kernel setup header.
+Si la notation&nbsp;`Nf` ne vous est pas familière, `1f`&nbsp;désigne la prochaine étiquette&nbsp;`1` située plus loin dans le code. Juste après ces deux octets se trouve l’étiquette&nbsp;`1`, qui précède immédiatement la deuxième partie de l’en-tête de configuration du noyau.
 
-After the second part of the kernel setup header, we can see the `.entrytext` section, which starts with the `start_of_setup` label. This is exactly the place where the execution will be continued:
+Vient ensuite la section&nbsp;`.entrytext`, qui commence par l’étiquette&nbsp;`start_of_setup`. C’est à cet endroit que l’exécution se poursuit&nbsp;:
 
 <!-- https://raw.githubusercontent.com/torvalds/linux/refs/heads/master/arch/x86/boot/header.S#L544-L547 -->
+
 ```assembly
 # End of setup header #####################################################
 
@@ -415,59 +420,59 @@ After the second part of the kernel setup header, we can see the `.entrytext` se
 start_of_setup:
 ```
 
-But from which point are we jumping? After the kernel setup code receives control from the bootloader, the first `jmp` instruction is located at the `0x200` bytes offset from the start of the loaded kernel image. This is mentioned in the Linux kernel boot protocol:
+Mais à quelle adresse se trouve l’instruction de saut&nbsp;? Lorsque le chargeur d’amorçage transfère le contrôle au code de configuration du noyau, la première instruction&nbsp;`jmp` se trouve à un déplacement de&nbsp;`0x200`&nbsp;octets par rapport au début de l’image du noyau chargée en mémoire. Le protocole de démarrage du noyau&nbsp;Linux le précise&nbsp;:
 
-> The kernel is started by jumping to the kernel entry point, which is located at *segment* offset 0x20 from the start of the real mode kernel.
->
-> -- *The Linux/x86 Boot Protocol*, "Running the Kernel"
+> Le noyau est démarré par un saut vers son point d’entrée, situé à un déplacement de&nbsp;0x20 *unités de segment* (512&nbsp;octets) par rapport au début de sa partie en mode réel.
+> 
+> \-- *The Linux/x86 Boot Protocol*, «&nbsp;Running the Kernel&nbsp;» (traduction de l’anglais).
 
-This applies also to the GRUB 2 bootloader. We can see in its [source code](https://github.com/rhboot/grub2/blob/master/grub-core/loader/i386/pc/linux.c):
+GRUB&nbsp;2 suit lui aussi ce protocole, comme le montre son&nbsp;[code source](https://github.com/rhboot/grub2/blob/master/grub-core/loader/i386/pc/linux.c)&nbsp;:
 
-<!-- https://raw.githubusercontent.com/rhboot/grub2/refs/heads/master/grub-core/loader/i386/pc/linux.c#L60-L64 -->
 ```C
-  segment = grub_linux_real_target >> 4;
-  state.gs = state.fs = state.es = state.ds = state.ss = segment;
-  state.sp = GRUB_LINUX_SETUP_STACK;
-  state.cs = segment + 0x20;
-  state.ip = 0;
+segment = grub_linux_real_target >> 4;
+state.gs = state.fs = state.es = state.ds = state.ss = segment;
+state.sp = GRUB_LINUX_SETUP_STACK;
+state.cs = segment + 0x20;
+state.ip = 0;
 ```
 
-Here, `grub_linux_real_target` is the physical address where the kernel setup code will be loaded. As we saw in the [previous section](#the-bootloader-stage), this address was `0x90000`. Shifting it right by four divides it by `16`, converting a physical address into a segment value - that's how real mode memory segmentation works.
+Ici, `grub_linux_real_target`&nbsp;désigne l’adresse physique à laquelle le code de configuration du noyau sera chargé. Dans l’exemple de la&nbsp;[section précédente](#la-phase-du-chargeur-damorçage), cette adresse était&nbsp;`0x90000`. Décaler cette adresse de quatre bits vers la droite revient à la diviser par&nbsp;`16` pour obtenir la valeur de segment correspondante&nbsp;: c’est le principe de la segmentation mémoire en mode réel.
 
-Then, GRUB sets the code segment specified by the `cs` register to `segment + 0x20` before starting execution. Why `0x20`? Let's remember that in real mode, physical addresses are computed as:
+GRUB&nbsp;attribue ensuite la valeur&nbsp;`segment + 0x20` au registre de segment de code&nbsp;`cs` avant de lancer l’exécution. Pourquoi&nbsp;`0x20`&nbsp;? Rappelons qu’en mode réel, les adresses physiques se calculent ainsi&nbsp;:
 
 ```
 Physical = (cs << 4) + ip
 ```
 
-With `segment = 0x9000`, setting `cs = 0x9000 + 0x20 = 0x9020` and `ip = 0` gives us:
+Avec&nbsp;`segment = 0x9000`, en fixant&nbsp;`cs = 0x9000 + 0x20 = 0x9020` et&nbsp;`ip = 0`, nous obtenons&nbsp;:
 
 ```
 Physical = (0x9020 << 4) + 0 = 0x90200
 ```
 
-This means execution starts at physical address `0x90200` which is exactly `512` bytes offset from where the setup code was loaded. In other words - the offset to the address where the `jmp` instruction resides in the image.
+L’exécution commence donc à l’adresse physique&nbsp;`0x90200`, soit exactement&nbsp;`512`&nbsp;octets après l’adresse de chargement du code de configuration. Ce déplacement correspond donc à la position de l’instruction&nbsp;`jmp` dans l’image.
 
-After the jump to the `start_of_setup` label, the kernel setup code enters the very first phase of its real work:
+Après le saut vers l’étiquette&nbsp;`start_of_setup`, le code de configuration du noyau entame ses premières opérations&nbsp;:
 
-- Unifying the segment registers
-- Establishing a valid stack
-- Clearing the `.bss` section
-- Transitioning into C code
+- donner la même valeur aux registres de segment&nbsp;;
+- mettre en place une pile valide&nbsp;;
+- mettre à zéro la section&nbsp;`.bss`&nbsp;;
+- passer à l’exécution du code&nbsp;C.
 
-In the next sections, we'll walk through each of these steps in detail.
+Nous examinerons chacune de ces étapes en détail dans les sections suivantes.
 
-### Unifying the segment registers
+### Mise en cohérence des registres de segment
 
-Reading the Linux kernel boot protocol for `x86_64`, we can see:
+Le protocole de démarrage du noyau&nbsp;Linux pour l’architecture&nbsp;`x86_64` précise ce qui suit concernant le mode réel&nbsp;:
 
-> At entry, ds = es = ss should point to the start of the real-mode kernel code...
->
-> -- *The Linux/x86 Boot Protocol*, "Running the Kernel"
+> À l’entrée, les registres ds, es et ss doivent avoir la même valeur (ds = es = ss) et pointer vers le début du code du noyau en mode réel \[…]
+> 
+> \-- *The Linux/x86 Boot Protocol*, «&nbsp;Running the Kernel&nbsp;» (traduction de l’anglais).
 
-This is the first operation we can see after the `start_of_setup` label. First, the kernel setup code ensures that the `ds` and `es` segment registers point to the same address. Next, it clears the [direction flag](https://en.wikipedia.org/wiki/Direction_flag) using the `cld` instruction:
+C’est la première opération effectuée après l’étiquette&nbsp;`start_of_setup`. Le code de configuration du noyau commence par s’assurer que les registres de segment&nbsp;`ds` et&nbsp;`es` pointent vers la même adresse. Il met ensuite à zéro l’[indicateur de direction](https://en.wikipedia.org/wiki/Direction_flag) à l’aide de l’instruction&nbsp;`cld`&nbsp;:
 
 <!-- https://raw.githubusercontent.com/torvalds/linux/refs/heads/master/arch/x86/boot/header.S#L546-L551 -->
+
 ```assembly
 	.section ".entrytext", "ax"
 start_of_setup:
@@ -477,90 +482,94 @@ start_of_setup:
 	cld
 ```
 
-We need to do both of these things to clear the [bss](https://en.wikipedia.org/wiki/.bss) section properly a bit later. From this point we are sure that both `ds` and `es` segment registers hold the same value - `0x9000`.
+Ces deux opérations sont nécessaires pour mettre correctement à zéro la section&nbsp;[bss](https://en.wikipedia.org/wiki/.bss) un peu plus tard. Nous savons désormais que les registres de segment&nbsp;`ds` et&nbsp;`es` contiennent tous deux la même valeur, à savoir&nbsp;`0x9000`.
 
-### Stack setup
+### Mise en place de la pile
 
-We need to prepare for C language environment. The next step is to setup the stack. Let's take a look at the next lines of the code:
+Nous devons préparer l’environnement nécessaire à l’exécution du code&nbsp;C. L’étape suivante consiste à mettre en place la pile. Examinons les lignes de code suivantes&nbsp;:
 
 <!-- https://raw.githubusercontent.com/torvalds/linux/refs/heads/master/arch/x86/boot/header.S#L553-L561 -->
+
 ```assembly
-# Apparently some ancient versions of LILO invoked the kernel with %ss != %ds,
-# which happened to work by accident for the old code.  Recalculate the stack
-# pointer if %ss is invalid.  Otherwise leave it alone, LOADLIN sets up the
-# stack behind its own code, so we can't blindly put it directly past the heap.
+# Apparemment, certaines anciennes versions de LILO lançaient le noyau
+# avec %ss != %ds, ce qui fonctionnait par hasard avec l’ancien code.  
+# Recalculer le pointeur de pile si %ss est invalide.
+# Sinon, le laisser tel quel : LOADLIN place la pile après son propre code,  
+# nous ne pouvons donc pas la placer systématiquement juste après le tas.
+
 
 	movw	%ss, %dx
-	cmpw	%ax, %dx	# %ds == %ss?
+	cmpw	%ax, %dx	# %ds == %ss ?
 	movw	%sp, %dx
-	je	2f		# -> assume %sp is reasonably set
+	je	2f		# -> supposer que %sp est correctement initialisé
 ```
 
-Here we compare the value of the `ss` and `ds` registers to be sure that they are equal or to fix the `ss` otherwise.
+Nous comparons ici les valeurs des registres&nbsp;`ss` et&nbsp;`ds` pour vérifier qu’elles sont identiques et, dans le cas contraire, corriger la valeur de&nbsp;`ss`.
 
-According to the comment to this code, only old versions of the [LILO](https://en.wikipedia.org/wiki/LILO_(bootloader)) bootloader can set these registers to different values. So we will skip all the "edge cases" and consider only a single case when the value of the `ss` register is equal to `ds`. Since the values of these registers are equal, we jump to the `2` label:
+D’après le commentaire, seules certaines anciennes versions du chargeur d’amorçage&nbsp;[LILO](https://en.wikipedia.org/wiki/LILO_(bootloader)) pouvaient donner des valeurs différentes à ces registres. Nous laisserons donc de côté les cas particuliers pour nous concentrer sur celui où&nbsp;`ss` et&nbsp;`ds` ont la même valeur. Dans ce cas, l’exécution se poursuit à l’étiquette&nbsp;`2`&nbsp;:
 
 <!-- https://raw.githubusercontent.com/torvalds/linux/refs/heads/master/arch/x86/boot/header.S#L572-L578 -->
+
 ```assembly
-2:	# Now %dx should point to the end of our stack space
-	andw	$~3, %dx	# dword align (might as well...)
+2:	# %dx doit maintenant pointer vers la fin de l’espace réservé à la pile
+	andw	$~3, %dx	# Aligner sur 4 octets (tant qu’à faire…)
 	jnz	3f
-	movw	$0xfffc, %dx	# Make sure we're not zero
+	movw	$0xfffc, %dx	# S’assurer que la valeur n’est pas nulle
 3:	movw	%ax, %ss
-	movzwl	%dx, %esp	# Clear upper half of %esp
-	sti			# Now we should have a working stack
+	movzwl	%dx, %esp	# Mettre à zéro les 16 bits de poids fort de %esp
+	sti			# La pile devrait maintenant être opérationnelle
 ```
 
-At this point, the `dx` register stores the stack pointer value, which should point to the top of the stack. The value of the stack pointer is `0x9000`. GRUB 2 bootloader sets it during the loading of the Linux kernel image. The address is defined by:
+À ce stade, le registre&nbsp;`dx` contient la valeur du pointeur de pile, qui doit désigner le sommet de la pile. Cette valeur est&nbsp;`0x9000`. Le chargeur d’amorçage&nbsp;GRUB&nbsp;2 lui attribue cette valeur lors du chargement de l’image du noyau Linux, en s’appuyant sur la constante suivante&nbsp;:
 
 <!-- https://raw.githubusercontent.com/rhboot/grub2/refs/heads/master/include/grub/i386/linux.h#L34-L34 -->
+
 ```C
 #define GRUB_LINUX_SETUP_STACK		0x9000
 ```
 
-At the next step, the kernel setup code aligns the stack pointer down to a four-byte boundary. This is because the kernel setup code pushes and pops four-byte values. Strictly speaking, this operation is not required, but it ensures that all stack accesses are aligned.
+À l’étape suivante, le code de configuration du noyau aligne le pointeur de pile sur la frontière de 4&nbsp;octets immédiatement inférieure ou égale. En effet, ce code empile et dépile des valeurs de 4&nbsp;octets. Cette opération n’est pas strictement nécessaire, mais elle garantit l’alignement des accès à la pile. Si la valeur obtenue après alignement est non nulle, l’exécution se poursuit à l’étiquette&nbsp;`3`. Dans le cas contraire, le pointeur de pile prend la valeur&nbsp;`0xFFFC`, qui correspond à l’adresse alignée sur 4&nbsp;octets la plus élevée strictement inférieure à&nbsp;0x10000. Cela évite notamment un débordement par le bas lors des opérations d’empilement, puisque la pile croît vers les adresses décroissantes.  
 
-If the stack pointer is less than four, which in practice usually means zero, it is set to `0xFFFC`. This makes the stack pointer point to the top of the stack segment instead of zero. After the stack pointer is aligned, both the stack segment and the stack pointer have valid values, so the code can safely switch to C.
-
-From this point, the kernel setup code has a valid stack that starts at `0x9000:0x9000` and grows downward:
+Nous disposons désormais d’une pile correctement initialisée, dont le sommet se trouve à l’adresse&nbsp;`0x9000:0x9000` et qui croît vers les adresses décroissantes&nbsp;:
 
 ![early-stack](./images/early-stack.svg)
 
-### BSS setup
+### Initialisation de la section bss
 
-Before the kernel's setup code can switch to C code, two final tasks must be done:
+Avant de passer à l’exécution du code&nbsp;C, le code de configuration du noyau doit encore effectuer deux opérations&nbsp;:
 
-- Verify the "magic" signature
-- Clear the `.bss` section
+- vérifier la signature «&nbsp;magique&nbsp;»&nbsp;;
+- mettre à zéro la section&nbsp;`.bss`.
 
-The first is the signature checking:
+Commençons par la vérification de la signature&nbsp;:
 
 <!-- https://raw.githubusercontent.com/torvalds/linux/refs/heads/master/arch/x86/boot/header.S#L588-L589 -->
+
 ```assembly
 	cmpl	$0x5a5aaa55, setup_sig
 	jne	setup_bad
 ```
 
-This simply compares the [setup_sig](https://github.com/torvalds/linux/blob/master/arch/x86/boot/setup.ld) constant value placed by the linker with the magic number `0x5A5AAA55`. If they are not equal, the setup code reports a fatal error and stops execution. The main goal of this check is to ensure we are actually running a valid Linux kernel setup binary, loaded into the proper place by the bootloader.
+Cette instruction compare simplement la valeur de la constante&nbsp;[setup_sig](https://github.com/torvalds/linux/blob/master/arch/x86/boot/setup.ld), placée par l’éditeur de liens, au nombre magique&nbsp;`0x5A5AAA55`. Si les deux valeurs diffèrent, le code de configuration signale une erreur fatale et interrompt l’exécution. Cette vérification vise principalement à s’assurer que nous exécutons bien un binaire valide contenant le code de configuration du noyau&nbsp;Linux, chargé au bon emplacement par le chargeur d’amorçage.
 
-With the magic number confirmed, and knowing our segment registers and stack are already in the proper state, the only initialization left is to clear the `.bss` section. This section of memory is used to store statically allocated, uninitialized data. It must be zeroed before transferring control to the kernel's higher-level initialization code.
+Une fois la signature vérifiée, et sachant que les registres de segment et la pile sont déjà correctement initialisés, il ne reste plus qu’à mettre à zéro la section&nbsp;`.bss`. Cette zone mémoire contient les données allouées statiquement qui ne sont pas explicitement initialisées. Elle doit être mise à zéro avant que le contrôle ne soit transféré au code d’initialisation de plus haut niveau du noyau.
 
-There is no guarantee that this region of memory is zeroed at the time the kernel setup code is loaded into memory. The kernel setup image also cannot guarantee that this area is initially filled with zeroes, because the `.bss` area can extend beyond the memory region where the kernel setup code is loaded. You can verify it by calculating the size of the kernel setup code and comparing it with the `__bss_start` and `__bss_end` symbol addresses. The size of the kernel setup code can be determined by the `setup_sects` field from the kernel setup header:
+Rien ne garantit que cette région de la mémoire soit déjà remplie de zéros lorsque l’en-tête de configuration du noyau est chargé en mémoire. L’image contenant le code de configuration ne peut pas non plus le garantir, car la section&nbsp;`.bss` peut s’étendre au-delà de la région mémoire dans laquelle le code de configuration est chargé. Vous pouvez le vérifier en calculant la taille du code de configuration du noyau et en la comparant aux adresses des symboles&nbsp;`__bss_start` et&nbsp;`__bss_end`. Cette taille peut être déterminée à partir du champ&nbsp;`setup_sects` de l’en-tête de configuration du noyau&nbsp;:
 
-> | Field           | Value         |
-> | --------------- | ------------- |
-> | **Field name**  | `setup_sects` |
-> | **Type**        | Read          |
-> | **Offset/size** | `0x1f1/1`     |
-> | **Protocol**    | All           |
->
-> The size of the setup code, expressed in 512-byte sectors. If this field is `0`, the actual value is `4`.
->
-> The real-mode code consists of the boot sector, which is always one 512-byte sector, followed by the setup code.
->
-> -- *The Linux/x86 Boot Protocol*, "Details of Header Fields", `setup_sects`
+> | Champ| Valeur|
+> |----------|----------|
+> | **Nom du champ**| `setup_sects`|
+> | **Type**| Lecture|
+> | **Déplacement&nbsp;/&nbsp;taille**| `0x1f1/1`|
+> | **Protocole**| Toutes les versions|
 
-In my build, this field has the value `31`, so the size of the whole real-mode part of the kernel is `(31 + 1) * 512 = 0x4000`. Looking at the `__bss_end` and `__bss_start` symbols with the [readelf](https://en.wikipedia.org/wiki/Readelf) utility, we can see that this area extends beyond `0x4000`:
+> Taille du code de configuration, exprimée en secteurs de 512&nbsp;octets. Si ce champ vaut&nbsp;`0`, la valeur à utiliser est&nbsp;`4`.
+> 
+> La partie exécutée en mode réel comprend le secteur d’amorçage, qui occupe toujours un secteur de 512&nbsp;octets, suivi du code de configuration.
+> 
+> \-- *The Linux/x86 Boot Protocol*, «&nbsp;Details of Header Fields&nbsp;», `setup_sects` (traduction de l’anglais).
+
+Dans la version que j’ai compilée, ce champ vaut&nbsp;`31`, ce qui porte la taille totale de la partie du noyau exécutée en mode réel à&nbsp;`(31 + 1) * 512 = 0x4000`. En examinant les symboles&nbsp;`__bss_end` et&nbsp;`__bss_start` à l’aide de l’utilitaire [readelf](https://en.wikipedia.org/wiki/Readelf), nous constatons que cette zone s’étend au-delà de&nbsp;`0x4000`&nbsp;:
 
 ```bash
 readelf -a arch/x86/boot/setup.elf | grep "bss"
@@ -570,9 +579,10 @@ readelf -a arch/x86/boot/setup.elf | grep "bss"
    169: 00003f00     0 NOTYPE  GLOBAL DEFAULT   12 __bss_start
 ```
 
-Since we know what the `.bss` is and why the kernel setup code should fill it with zeroes, let's take a look at the initialization of this memory area:
+Maintenant que nous savons à quoi sert la section&nbsp;`.bss` et pourquoi le code de configuration du noyau doit la mettre à zéro, examinons comment cette zone mémoire est initialisée&nbsp;:
 
 <!-- https://raw.githubusercontent.com/torvalds/linux/refs/heads/master/arch/x86/boot/header.S#L592-L597 -->
+
 ```assembly
 	movw	$__bss_start, %di
 	movw	$_end+3, %cx
@@ -582,50 +592,86 @@ Since we know what the `.bss` is and why the kernel setup code should fill it wi
 	rep stosl
 ```
 
-The main goal of this code is to clear, or in other words, to fill with zeros the memory area between `__bss_start` and `_end`. To fill this memory area with zeros, the `rep stos` instruction is used. This instruction puts the value of the `eax` register into the destination pointed to by `es:di`. That is why we unified the values of the `ds` and `es` registers at the beginning of the kernel setup code. The `rep` prefix specifies the repetition of the `stos` instruction based on the value of the `cx` register.
+Ce code a pour objectif de mettre à zéro la zone mémoire comprise entre&nbsp;`__bss_start` et&nbsp;`_end`. Il utilise pour cela l’instruction&nbsp;`rep stos`, qui écrit la valeur du registre&nbsp;`eax` à l’emplacement désigné par&nbsp;`es:di`. C’est pour cette raison que nous avons donné la même valeur aux registres&nbsp;`ds` et&nbsp;`es` au début du code de configuration du noyau. Le préfixe&nbsp;`rep` répète l’instruction&nbsp;`stos` autant de fois que l’indique le registre&nbsp;`cx`.
 
-To clear this memory area, at first we set the borders of this area - from the [__bss_start](https://github.com/torvalds/linux/blob/master/arch/x86/boot/setup.ld) to `_end + 3`. We add `3` bytes to the `_end` address because we are going to write zeros in double words, meaning four bytes at a time. Adding three bytes ensures that when we later divide by four, any remainder at the end of the memory area is still covered. After we set up the borders of the memory area and fill the `eax` with zero using the `xor` instruction, the `rep stosl` does its job.
+Nous commençons par délimiter la zone à mettre à zéro, de&nbsp;[\__bss_start](https://github.com/torvalds/linux/blob/master/arch/x86/boot/setup.ld) à&nbsp;`_end + 3`. Nous ajoutons `3`&nbsp;octets à l’adresse&nbsp;`_end`, car les écritures se font par mots doubles, soit 4&nbsp;octets à la fois. L’ajout de ces trois octets avant la division entière par quatre permet d’arrondir le nombre de mots doubles à l’entier supérieur, afin que les éventuels octets restants soient également mis à zéro. Une fois les limites définies et le registre&nbsp;`eax` mis à zéro à l’aide de l’instruction&nbsp;`xor`, l’instruction&nbsp;`rep stosl` effectue la mise à zéro de la zone mémoire comprise entre&nbsp;`__bss_start` et&nbsp;`_end`. Pour connaître leurs adresses exactes, nous pouvons examiner le fichier&nbsp;`setup.elf` avec l’utilitaire&nbsp;[readelf](https://en.wikipedia.org/wiki/Readelf)&nbsp;:
 
-The effect of this code is that zeros are written through the entire memory from `__bss_start` to `_end`. As we saw in the `readelf` output above, these symbols are offsets inside the setup segment. Since in our case the kernel image is loaded at physical address `0x90000`, the symbols translate to:
+```bash
+$ readelf -a arch/x86/boot/setup.elf  | grep bss
+  [12] .bss              NOBITS          00003f00 004efc 001380 00  WA  0   0 32
+   00     .bstext .header .entrytext .inittext .initdata .text .text32 .rodata .videocards .data .signature .bss
+   145: 00005280     0 NOTYPE  GLOBAL DEFAULT   12 __bss_end
+   169: 00003f00     0 NOTYPE  GLOBAL DEFAULT   12 __bss_start
+```
 
-- __bss_start - `0x90000 + 0x3f00 = 0x93F00`
-- __bss_end - `0x90000 + 0x5280 = 0x95280`
+Ces déplacements sont relatifs au début du segment de configuration. Dans notre exemple, l’image du noyau étant chargée à l’adresse physique&nbsp;`0x90000`, les adresses physiques des symboles sont les suivantes&nbsp;:
 
-The following diagram illustrates how the setup image, `.bss`, and the stack region are laid out in memory:
+- \__bss_start - `0x90000 + 0x3f00 = 0x93F00`
+- \__bss_end - `0x90000 + 0x5280 = 0x95280`
+
+Le schéma suivant montre la disposition en mémoire de l’image de configuration, de la section&nbsp;`.bss` et de la zone réservée à la pile&nbsp;:
 
 ![bss](./images/early-bss.svg)
 
-> [!IMPORTANT]
-> The addresses of the `__bss_start` and `__bss_end` may differ on your machine and depend on the Linux kernel version.
+> [!IMPORTANT] Les adresses&nbsp;`__bss_start` et&nbsp;`__bss_end` peuvent varier d’une machine à l’autre et dépendent de la version du noyau&nbsp;Linux.
 
-### Jump to C code
+Nous pouvons le vérifier par une expérience. Modifiez le fichier source&nbsp;[arch/x86/boot/main.c](https://github.com/torvalds/linux/blob/master/arch/x86/boot/main.c) comme indiqué ci-dessous, compilez le noyau ainsi modifié, puis lancez-le dans une machine virtuelle&nbsp;QEMU en suivant la même procédure que précédemment. Voici la modification à apporter&nbsp;:
 
-At this point, we initialized the [stack](#stack-setup) and [.bss](#bss-setup) sections. The last assembly instruction is a jump to C code:
+```diff
+modified   arch/x86/boot/main.c
+@@ -11,6 +11,7 @@
+  * Main module for the real-mode kernel code
+  */
+ #include <linux/build_bug.h>
++#include <asm/sections.h>
+
+ #include "boot.h"
+ #include "string.h"
+@@ -171,6 +172,8 @@ void main(void)
+	if (IS_ENABLED(CONFIG_EDD))
+ query_edd();
+
++        printf("BSS start: %p. BSS end: %p\n", __bss_start, _end);
++
+	/* Set the video mode */
+	set_video();
+```
+
+Si tout s’est bien passé, vous obtiendrez un résultat semblable à celui-ci&nbsp;:
+
+```
+BSS start: 00003F00. BSS end: 00005280
+```
+
+### Passage au code&nbsp;C
+
+À ce stade, nous avons initialisé la&nbsp;[pile](#mise-en-place-de-la-pile) et mis à zéro la section&nbsp;[.bss](#initialisation-de-la-section-bss). La dernière instruction en assembleur transfère le contrôle au code&nbsp;C&nbsp;:
 
 <!-- https://raw.githubusercontent.com/torvalds/linux/refs/heads/master/arch/x86/boot/header.S#L600-L600 -->
+
 ```assembly
 	calll	main
 ```
 
-The `main()` function is located in [arch/x86/boot/main.c](https://github.com/torvalds/linux/blob/master/arch/x86/boot/main.c) source code file.
+La fonction&nbsp;`main()` se trouve dans le fichier source&nbsp;[arch/x86/boot/main.c](https://github.com/torvalds/linux/blob/master/arch/x86/boot/main.c).
 
-What's happening there, we will see in the next part.
+Nous examinerons son fonctionnement dans la prochaine partie.
 
 ## Conclusion
 
-This is the end of the first part about Linux kernel insides. If you have questions or suggestions, feel free to ping me on X - [0xAX](https://twitter.com/0xAX), drop me an [email](mailto:anotherworldofworld@gmail.com), or just create an [issue](https://github.com/0xAX/linux-insides/issues/new). In the next part, we will see the first C code that executes in the Linux kernel setup, the implementation of memory routines such as `memset`, `memcpy`, early console implementation and initialization, and much more.
+Ainsi s’achève cette première partie consacrée au fonctionnement interne du noyau&nbsp;Linux. Si vous avez des questions ou des suggestions, n’hésitez pas à me contacter sur&nbsp;X sous le nom&nbsp;[0xAX](https://twitter.com/0xAX), à m’envoyer un [courriel](mailto:anotherworldofworld@gmail.com) ou à ouvrir une&nbsp;[issue](https://github.com/0xAX/linux-insides/issues/new). Dans la prochaine partie, nous examinerons le premier code&nbsp;C exécuté lors de la configuration du noyau&nbsp;Linux, l’implémentation de fonctions de manipulation de la mémoire telles que&nbsp;`memset`, `memcpy` et&nbsp;`earlyprintk`, ainsi que l’implémentation et l’initialisation de la console utilisée au tout début du démarrage, et bien d’autres choses encore.
 
-## Links
+## Liens
 
-Here is the list of the links that you may find useful during reading of this part:
+Voici quelques ressources utiles pour accompagner la lecture de cette première partie&nbsp;:
 
 - [Intel 80386 programmer's reference manual 1986](http://css.csail.mit.edu/6.858/2014/readings/i386.pdf)
 - [Minimal Boot Loader in Assembler with comments](https://github.com/Stefan20162016/linux-insides-code/blob/master/bootloader.asm)
-- [8086](https://en.wikipedia.org/wiki/Intel_8086)
-- [80386](https://en.wikipedia.org/wiki/Intel_80386)
+- [Intel&nbsp;8086](https://en.wikipedia.org/wiki/Intel_8086)
+- [Intel&nbsp;80386](https://en.wikipedia.org/wiki/Intel_80386)
 - [Reset vector](https://en.wikipedia.org/wiki/Reset_vector)
-- [Real mode](https://en.wikipedia.org/wiki/Real_mode)
+- [Mode réel](https://en.wikipedia.org/wiki/Real_mode)
 - [Linux kernel boot protocol](https://github.com/torvalds/linux/blob/master/Documentation/arch/x86/boot.rst)
 - [Ralf Brown's Interrupt List](https://wiki.osdev.org/Ralf_Brown%27s_Interrupt_List)
-- [Power supply](https://en.wikipedia.org/wiki/Power_supply)
-- [Power good signal](https://en.wikipedia.org/wiki/Power_good_signal)
+- [Alimentation électrique](https://en.wikipedia.org/wiki/Power_supply)
+- [Signal Power&nbsp;Good](https://en.wikipedia.org/wiki/Power_good_signal)
