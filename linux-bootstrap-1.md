@@ -87,7 +87,7 @@ Nous obtenons&nbsp;`0xFFFFFFF0`, soit 16&nbsp;octets avant la limite de 4&nbsp;G
 .section ".reset", "ax", %progbits
 .globl _start
 _start:
-	jmp		_start16bit
+    jmp		_start16bit
 ```
 
 Pour vérifier que ce code se trouve bien à l’adresse&nbsp;`0xFFFFFFF0`, nous pouvons consulter le [script de l’éditeur de liens](https://github.com/coreboot/coreboot/blob/master/src/arch/x86/bootblock.ld)&nbsp;:
@@ -99,10 +99,10 @@ Pour vérifier que ce code se trouve bien à l’adresse&nbsp;`0xFFFFFFF0`, nous
 ```
 <!-- https://raw.githubusercontent.com/coreboot/coreboot/refs/heads/main/src/arch/x86/bootblock.ld#L78-L81 -->
 ```linker-script
-	. = RESET_VECTOR;
-	.reset . : {
-		*(.reset);
-	}
+    . = RESET_VECTOR;
+    .reset . : {
+        *(.reset);
+    }
 ```
 
 L’adresse&nbsp;`0xFFFFFFF0` est bien supérieure à&nbsp;`0xFFFFF` (limite du premier Mio de mémoire). Comment le processeur peut-il accéder à cette adresse en mode réel&nbsp;? La réponse réside dans l’adresse de base cachée du registre cs, que nous avons vue précédemment. La formule habituelle sélecteur&nbsp;<<&nbsp;4 ne permet pas d’obtenir une adresse de base supérieure à&nbsp;0xFFFF0, mais immédiatement après la réinitialisation, cette adresse de base vaut&nbsp;0xFFFF0000. Le processeur peut donc accéder à l’extrémité supérieure de l’espace d’adressage de 4&nbsp;Gio, même en mode réel. Cette particularité ne subsiste que jusqu’au premier saut lointain (*far&nbsp;jump*) qui recharge le registre&nbsp;cs. L’adresse de base est ensuite de nouveau calculée selon la méthode habituelle.
@@ -203,7 +203,7 @@ La&nbsp;[documentation](https://github.com/torvalds/linux/blob/master/Documentat
 <!-- https://raw.githubusercontent.com/torvalds/linux/refs/heads/master/arch/x86/boot/setup.ld#L70-70 -->
 
 ```linker-script
-	. = ASSERT(hdr == 0x1f1, "The setup header has the wrong offset!");
+    . = ASSERT(hdr == 0x1f1, "The setup header has the wrong offset!");
 ```
 
 L’[en-tête de configuration](https://github.com/torvalds/linux/blob/master/arch/x86/boot/header.S) du noyau se compose de deux parties. La première commence par les champs suivants&nbsp;:
@@ -211,9 +211,9 @@ L’[en-tête de configuration](https://github.com/torvalds/linux/blob/master/ar
 <!-- https://raw.githubusercontent.com/torvalds/linux/refs/heads/master/arch/x86/boot/header.S#L233-L241 -->
 
 ```assembly
-	.globl	hdr
+    .globl	hdr
 hdr:
-		.byte setup_sects - 1
+        .byte setup_sects - 1
 root_flags:	.word ROOT_RDONLY
 syssize:	.long ZO__edata / 16
 ram_size:	.word 0			/* Obsolète */
@@ -226,29 +226,29 @@ Le chargeur d’amorçage peut renseigner certains champs de cet en-tête, dési
 
 Selon le protocole de démarrage du noyau&nbsp;Linux, la mémoire sera organisée comme suit une fois le noyau chargé&nbsp;:
 
-```
-              ~                                        ~
-              |  	Noyau en mode protégé              |
-100000        +----------------------------------------+
-              |  	Zone réservée aux E/S              |
-0A0000        +----------------------------------------+
-              |  Zone réservée au BIOS                 |      Laisser autant d’espace libre que possible.
-              ~                                        ~
-              |  	Ligne de commande                  |      (Peut également se trouver en dessous de X+10000)
-X+10000       +----------------------------------------+
-              |  Pile et tas                           |      Utilisés par le code du noyau en mode réel.
-X+08000       +----------------------------------------+
-              |  Configuration du noyau                |      Code du noyau exécuté en mode réel.
-              |  Secteur d’amorçage du noyau           |      Secteur d’amorçage hérité.
-X             +----------------------------------------+
-              |  	Chargeur d’amorçage                |      <- Point d’entrée du secteur d’amorçage : 0000:7C00.
-001000        +----------------------------------------+
-              |  	Zone réservée au MBR et au BIOS    |
-000800        +----------------------------------------+
-              |  Zone généralement utilisée par le MBR |
-000600        +----------------------------------------+
-              |  	Zone réservée au BIOS              |
-000000        +----------------------------------------+
+```text
+              ~                                            ~
+              |  Noyau en mode protégé                     |
+100000        +--------------------------------------------+
+              |  Zone réservée aux E/S                     |
+0A0000        +--------------------------------------------+
+              |  Zone réservée au BIOS                     |      Laisser autant d’espace libre que possible.
+              ~                                            ~
+              |  Ligne de commande                         |      (Peut également se trouver en dessous de X+10000)
+X+10000       +--------------------------------------------+
+              |  Pile et tas                               |      Utilisés par le code du noyau en mode réel.
+X+08000       +--------------------------------------------+
+              |  Configuration du noyau                    |      Code du noyau exécuté en mode réel.
+              |  Secteur d’amorçage du noyau               |      Secteur d’amorçage hérité.
+X             +--------------------------------------------+
+              |  Chargeur d’amorçage                       |      <- Point d’entrée du secteur d’amorçage : 0000:7C00.
+001000        +--------------------------------------------+
+              |  Zone réservée au MBR et au BIOS           |
+000800        +--------------------------------------------+
+              |  Zone généralement utilisée par le MBR     |
+000600        +--------------------------------------------+
+              |  Zone réservée au BIOS                     |
+000000        +--------------------------------------------+
 
 ... l’adresse X doit être aussi basse que le permet la conception du chargeur d’amorçage.
 ```
@@ -265,11 +265,11 @@ Si le noyau est compilé avec l’option&nbsp;CONFIG_EFI_STUB, activée dans la 
 <!-- https://raw.githubusercontent.com/torvalds/linux/refs/heads/master/arch/x86/boot/header.S#L42-L46 -->
 
 ```assembly
-	.code16
-	.section ".bstext", "ax"
+    .code16
+    .section ".bstext", "ax"
 #ifdef CONFIG_EFI_STUB
-	# "MZ", MS-DOS header
-	.word	IMAGE_DOS_SIGNATURE
+    # "MZ", MS-DOS header
+    .word	IMAGE_DOS_SIGNATURE
 ```
 
 Pour obtenir un vidage mémoire similaire, suivez les étapes ci-dessous. Commencez par compiler le noyau. Si vous ne savez pas comment procéder, vous trouverez des instructions détaillées [ici](https://github.com/0xAX/linux-insides/blob/master/Contributing/linux-contributing-1.md). Le schéma ci-dessus indique que la partie du noyau exécutée en mode protégé (`Protected-mode`) commence à l’adresse&nbsp;`0x100000`. 
@@ -389,16 +389,16 @@ Le chargeur d’amorçage a maintenant chargé en mémoire le noyau&nbsp;Linux e
 
 ```assembly
 _start:
-		# Encoder explicitement cette instruction sous forme d’octets,
-		# sinon l’assembleur tente de générer un saut de 3 octets,
-		# ce qui décale tout le reste et fausse les déplacements.
-		.byte	0xeb		# saut court (2 octets)
-		.byte	start_of_setup-1f
+        # Encoder explicitement cette instruction sous forme d’octets,
+        # sinon l’assembleur tente de générer un saut de 3 octets,
+        # ce qui décale tout le reste et fausse les déplacements.
+        .byte	0xeb		# saut court (2 octets)
+        .byte	start_of_setup-1f
 1:
 
-	# Deuxième partie de l’en-tête, issue de l’ancien fichier setup.S
+    # Deuxième partie de l’en-tête, issue de l’ancien fichier setup.S
 
-		.ascii	"HdrS"		# signature de l’en-tête
+        .ascii	"HdrS"		# signature de l’en-tête
 ```
 
 La toute première instruction que nous rencontrons ici est un saut&nbsp;[jmp](https://en.wikipedia.org/wiki/JMP_(x86_instruction)), encodé par un code d’opération (*opcode*)&nbsp;`0xEB`. Le deuxième octet indique le déplacement relatif du saut. Comme l’indiquent les manuels [*Intel® 64 and IA-32 Architectures Software Developer Manuals*](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html)&nbsp;:
@@ -416,7 +416,7 @@ Vient ensuite la section&nbsp;`.entrytext`, qui commence par l’étiquette&nbsp
 ```assembly
 # End of setup header #####################################################
 
-	.section ".entrytext", "ax"
+    .section ".entrytext", "ax"
 start_of_setup:
 ```
 
@@ -474,12 +474,12 @@ C’est la première opération effectuée après l’étiquette&nbsp;`start_of_
 <!-- https://raw.githubusercontent.com/torvalds/linux/refs/heads/master/arch/x86/boot/header.S#L546-L551 -->
 
 ```assembly
-	.section ".entrytext", "ax"
+    .section ".entrytext", "ax"
 start_of_setup:
 # Force %es = %ds
-	movw	%ds, %ax
-	movw	%ax, %es
-	cld
+    movw	%ds, %ax
+    movw	%ax, %es
+    cld
 ```
 
 Ces deux opérations sont nécessaires pour mettre correctement à zéro la section&nbsp;[bss](https://en.wikipedia.org/wiki/.bss) un peu plus tard. Nous savons désormais que les registres de segment&nbsp;`ds` et&nbsp;`es` contiennent tous deux la même valeur, à savoir&nbsp;`0x9000`.
@@ -498,10 +498,10 @@ Nous devons préparer l’environnement nécessaire à l’exécution du code&nb
 # nous ne pouvons donc pas la placer systématiquement juste après le tas.
 
 
-	movw	%ss, %dx
-	cmpw	%ax, %dx	# %ds == %ss ?
-	movw	%sp, %dx
-	je	2f		# -> supposer que %sp est correctement initialisé
+    movw	%ss, %dx
+    cmpw	%ax, %dx	# %ds == %ss ?
+    movw	%sp, %dx
+    je	2f		# -> supposer que %sp est correctement initialisé
 ```
 
 Nous comparons ici les valeurs des registres&nbsp;`ss` et&nbsp;`ds` pour vérifier qu’elles sont identiques et, dans le cas contraire, corriger la valeur de&nbsp;`ss`.
@@ -512,12 +512,12 @@ D’après le commentaire, seules certaines anciennes versions du chargeur d’a
 
 ```assembly
 2:	# %dx doit maintenant pointer vers la fin de l’espace réservé à la pile
-	andw	$~3, %dx	# Aligner sur 4 octets (tant qu’à faire…)
-	jnz	3f
-	movw	$0xfffc, %dx	# S’assurer que la valeur n’est pas nulle
+    andw	$~3, %dx	# Aligner sur 4 octets (tant qu’à faire…)
+    jnz	3f
+    movw	$0xfffc, %dx	# S’assurer que la valeur n’est pas nulle
 3:	movw	%ax, %ss
-	movzwl	%dx, %esp	# Mettre à zéro les 16 bits de poids fort de %esp
-	sti			# La pile devrait maintenant être opérationnelle
+    movzwl	%dx, %esp	# Mettre à zéro les 16 bits de poids fort de %esp
+    sti			# La pile devrait maintenant être opérationnelle
 ```
 
 À ce stade, le registre&nbsp;`dx` contient la valeur du pointeur de pile, qui doit désigner le sommet de la pile. Cette valeur est&nbsp;`0x9000`. Le chargeur d’amorçage&nbsp;GRUB&nbsp;2 lui attribue cette valeur lors du chargement de l’image du noyau Linux, en s’appuyant sur la constante suivante&nbsp;:
@@ -546,8 +546,8 @@ Commençons par la vérification de la signature&nbsp;:
 <!-- https://raw.githubusercontent.com/torvalds/linux/refs/heads/master/arch/x86/boot/header.S#L588-L589 -->
 
 ```assembly
-	cmpl	$0x5a5aaa55, setup_sig
-	jne	setup_bad
+    cmpl	$0x5a5aaa55, setup_sig
+    jne	setup_bad
 ```
 
 Cette instruction compare simplement la valeur de la constante&nbsp;[setup_sig](https://github.com/torvalds/linux/blob/master/arch/x86/boot/setup.ld), placée par l’éditeur de liens, au nombre magique&nbsp;`0x5A5AAA55`. Si les deux valeurs diffèrent, le code de configuration signale une erreur fatale et interrompt l’exécution. Cette vérification vise principalement à s’assurer que nous exécutons bien un binaire valide contenant le code de configuration du noyau&nbsp;Linux, chargé au bon emplacement par le chargeur d’amorçage.
@@ -584,12 +584,12 @@ Maintenant que nous savons à quoi sert la section&nbsp;`.bss` et pourquoi le co
 <!-- https://raw.githubusercontent.com/torvalds/linux/refs/heads/master/arch/x86/boot/header.S#L592-L597 -->
 
 ```assembly
-	movw	$__bss_start, %di
-	movw	$_end+3, %cx
-	xorl	%eax, %eax
-	subw	%di, %cx
-	shrw	$2, %cx
-	rep stosl
+    movw	$__bss_start, %di
+    movw	$_end+3, %cx
+    xorl	%eax, %eax
+    subw	%di, %cx
+    shrw	$2, %cx
+    rep stosl
 ```
 
 Ce code a pour objectif de mettre à zéro la zone mémoire comprise entre&nbsp;`__bss_start` et&nbsp;`_end`. Il utilise pour cela l’instruction&nbsp;`rep stos`, qui écrit la valeur du registre&nbsp;`eax` à l’emplacement désigné par&nbsp;`es:di`. C’est pour cette raison que nous avons donné la même valeur aux registres&nbsp;`ds` et&nbsp;`es` au début du code de configuration du noyau. Le préfixe&nbsp;`rep` répète l’instruction&nbsp;`stos` autant de fois que l’indique le registre&nbsp;`cx`.
@@ -628,13 +628,13 @@ modified   arch/x86/boot/main.c
  #include "boot.h"
  #include "string.h"
 @@ -171,6 +172,8 @@ void main(void)
-	if (IS_ENABLED(CONFIG_EDD))
+    if (IS_ENABLED(CONFIG_EDD))
  query_edd();
 
 +        printf("BSS start: %p. BSS end: %p\n", __bss_start, _end);
 +
-	/* Set the video mode */
-	set_video();
+    /* Set the video mode */
+    set_video();
 ```
 
 Si tout s’est bien passé, vous obtiendrez un résultat semblable à celui-ci&nbsp;:
@@ -650,7 +650,7 @@ BSS start: 00003F00. BSS end: 00005280
 <!-- https://raw.githubusercontent.com/torvalds/linux/refs/heads/master/arch/x86/boot/header.S#L600-L600 -->
 
 ```assembly
-	calll	main
+    calll	main
 ```
 
 La fonction&nbsp;`main()` se trouve dans le fichier source&nbsp;[arch/x86/boot/main.c](https://github.com/torvalds/linux/blob/master/arch/x86/boot/main.c).
