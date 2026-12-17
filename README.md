@@ -1,3 +1,5 @@
+Ce projet est une traduction française non officielle de [linux-insides](https://github.com/0xAX/linux-insides), un ouvrage consacré au fonctionnement interne du noyau Linux.
+
 # Processus de démarrage du noyau
 
 Bienvenue dans cette exploration du processus de démarrage du noyau Linux, de la mise sous tension de la machine à l’exécution de la première instruction du noyau décompressé. Ce chapitre décrit étape par étape l’ensemble du processus de démarrage, depuis le moment où vous allumez votre ordinateur jusqu’au chargement du noyau Linux dans la mémoire de votre machine.
